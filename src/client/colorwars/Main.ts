@@ -6,7 +6,7 @@ import {
   type Side,
   kinds,
   weapons,
-  FRAGMENTS,
+  islandLandTiles,
   MAX_CANNONS,
   CAPACITY,
   GOAL,
@@ -43,13 +43,8 @@ document.querySelectorAll<HTMLElement>("[data-name]").forEach((e) => {
 const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
 const scores = new Map<Side, HTMLElement>();
-const limits = {
-  max: MAX_CANNONS,
-  balls: FRAGMENTS,
-  rate: FPS / weapons.cannon.interval,
-};
+const limits = { max: MAX_CANNONS };
 put("recruit", text("recruit", limits));
-put("units", text("units", limits));
 put("win", text("win", { goal: GOAL }));
 let game: Arena;
 let board: Board;
@@ -62,7 +57,6 @@ let sheet = "" as "help" | "settings" | "pause" | "end" | "";
 const buttons = kinds.map((kind, i) => {
   const b = document.createElement("button");
   b.className = "choice";
-  b.title = text(kind + "Info", limits);
   const icon = document.createElement("canvas");
   icon.className = "unitIcon";
   icon.width = icon.height = 144;
@@ -195,9 +189,8 @@ function hud() {
   let hint = "";
   if (feedbackUntil > time) hint = feedback;
   else if (!game.land[BLUE]) hint = text("noLand");
-  else if (board.showSites) hint = text(board.kind + "Info", limits);
-  else if (!game.started) hint = text("ready");
-  else if (!count) hint = text("rebuild");
+  else if (!game.started && !board.showSites) hint = text("ready");
+  else if (game.started && !count && !board.showSites) hint = text("rebuild");
   put("hint", hint);
 }
 
@@ -240,6 +233,14 @@ el("playersButton").onclick = () => {
 };
 
 const select = (name: string) => el(name) as HTMLSelectElement;
+function showIslandSize() {
+  const count = islandLandTiles(Number(select("players").value));
+  put(
+    "islandSize",
+    text("islandSize", { count: count.toLocaleString("en-US") }),
+  );
+}
+select("players").addEventListener("change", showIslandSize);
 function hide() {
   sheet = "";
   modal.close();
@@ -261,6 +262,7 @@ function show(page: Exclude<typeof sheet, "">) {
   if (page === "settings") {
     for (const key of Object.keys(defaultRules) as (keyof Rules)[])
       select(key).value = String(game.rules[key]);
+    showIslandSize();
   }
   if (page === "end") {
     const { winner, reason } = game.result!;

@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#101f38" />
     <meta
       name="description"
-      content="Build automatic cannons, bank shots off the coast and capture an island one tile at a time."
+      content="Capture an island one tile at a time against up to seven computer opponents."
     />
     <meta
       http-equiv="Content-Security-Policy"
@@ -154,15 +154,20 @@
       <h2 id="title"></h2>
       <div id="instructions" hidden>
         <p id="win"></p>
-        <p id="units"></p>
-        <p data-cw="bank"></p>
         <p id="recruit"></p>
         <p data-cw="keys"></p>
       </div>
       <div id="rules" hidden>
         <label
-          ><span data-cw="players"></span>
-          <select id="players">
+          ><span
+            ><span id="playersLabel" data-cw="players"></span>
+            <small id="islandSize" aria-live="polite"></small
+          ></span>
+          <select
+            id="players"
+            aria-labelledby="playersLabel"
+            aria-describedby="islandSize"
+          >
             <option>2</option>
             <option>3</option>
             <option>4</option>

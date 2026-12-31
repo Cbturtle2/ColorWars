@@ -5,15 +5,13 @@ import { countLandTiles, LAND_BIT } from "../mapgen/TerrainBytes";
 import { PseudoRandom } from "../PseudoRandom";
 
 export const SCALE = 3;
-export const WIDTH = 31 * SCALE;
-export const HEIGHT = 15 * SCALE;
+const baseCols = 31;
+const baseRows = 15;
 export const BLUE = 1;
 export const RED = 2;
 const sides = [BLUE, RED, 3, 4, 5, 6, 7, 8] as const;
 export type Side = (typeof sides)[number];
 export type Point = { x: number; y: number };
-const middle = Math.floor(WIDTH / 2);
-const center = { x: WIDTH / 2, y: HEIGHT / 2 };
 
 // Each row lists inclusive land runs. The shoreline is deliberately stepped:
 // the face you hit determines the outgoing direction, even at a narrow inlet.
@@ -35,21 +33,41 @@ const coast = [
   [[1, 30]],
   [[1, 29]],
 ];
-export function makeIsland(players = 2) {
+// Scaling both dimensions by the square root keeps the land per player
+// close to the duel's. Snap the coast to full blocks for the renderer.
+function makeTerrain(players: number) {
   if (!Number.isInteger(players) || players < 2 || players > sides.length)
     throw new RangeError("Expected 2–8 players");
-  const terrain = new Uint8Array(WIDTH * HEIGHT);
-  for (let y = 0; y < HEIGHT; y++) {
-    const row = Math.floor(y / SCALE);
-    const bottom = row >= coast.length;
-    for (const [a, b] of coast[bottom ? 14 - row : row]) {
-      const left = bottom ? WIDTH - (b + 1) * SCALE : a * SCALE;
-      const end = bottom ? WIDTH - a * SCALE : (b + 1) * SCALE;
-      terrain.fill(LAND_BIT, y * WIDTH + left, y * WIDTH + end);
+  const factor = Math.sqrt(players / 2);
+  const cols = Math.round(baseCols * factor);
+  const rows = Math.round(baseRows * factor);
+  const width = cols * SCALE;
+  const height = rows * SCALE;
+  const terrain = new Uint8Array(width * height);
+  const edge = (x: number) => Math.round((x * cols) / baseCols) * SCALE;
+  for (let row = 0; row < rows; row++) {
+    const mirror = rows - 1 - row;
+    const band = Math.floor(((Math.min(row, mirror) + 0.5) * baseRows) / rows);
+    for (const [a, b] of coast[band]) {
+      const left = row > mirror ? width - edge(b + 1) : edge(a);
+      const end = row > mirror ? width - edge(a) : edge(b + 1);
+      for (let y = row * SCALE; y < (row + 1) * SCALE; y++) {
+        terrain.fill(LAND_BIT, y * width + left, y * width + end);
+      }
     }
   }
-  deriveTerrain(terrain, WIDTH, HEIGHT);
-  const map = new GameMapImpl(WIDTH, HEIGHT, terrain, countLandTiles(terrain));
+  return { terrain, width, height, land: countLandTiles(terrain) };
+}
+
+export function islandLandTiles(players: number) {
+  return makeTerrain(players).land;
+}
+
+export function makeIsland(players = 2) {
+  const { terrain, width, height, land } = makeTerrain(players);
+  deriveTerrain(terrain, width, height);
+  const map = new GameMapImpl(width, height, terrain, land);
+  const middle = (width - 1) / 2;
   if (players === 2) {
     for (let t = 0; t < terrain.length; t++) {
       if (!map.isLand(t)) continue;
@@ -65,7 +83,7 @@ export function makeIsland(players = 2) {
   for (let t = 0; t < terrain.length; t++) {
     if (!map.isLand(t)) continue;
     const dx = map.x(t) - middle,
-      dy = map.y(t) - Math.floor(HEIGHT / 2);
+      dy = map.y(t) - (height - 1) / 2;
     cells.push({ tile: t, radius: dx * dx + dy * dy, angle: atan2(-dy, -dx) });
   }
   cells.sort((a, b) => a.radius - b.radius);
@@ -249,6 +267,8 @@ type Opponent = { side: Side; nextBuild: number; nextKind: Kind; home: Point };
 
 export class Arena {
   readonly map: GameMapImpl;
+  readonly tileCount: number;
+  private readonly center: Point;
   readonly players: readonly Side[];
   readonly land: number[];
   readonly troops: number[];
@@ -271,12 +291,14 @@ export class Arena {
   ) {
     this.rng = new PseudoRandom(seed);
     this.map = makeIsland(rules.players);
+    this.tileCount = this.map.width() * this.map.height();
+    this.center = { x: this.map.width() / 2, y: this.map.height() / 2 };
     this.players = sides.slice(0, rules.players);
     this.land = new Array<number>(rules.players + 1).fill(0);
     this.troops = [0, ...this.players.map(() => 10)];
     this.builds = this.land.slice();
     const sums = this.land.map(() => ({ x: 0, y: 0 }));
-    for (let t = 0; t < WIDTH * HEIGHT; t++) {
+    for (let t = 0; t < this.tileCount; t++) {
       if (!this.map.isLand(t)) continue;
       const owner = this.map.ownerID(t);
       this.land[owner]++;
@@ -390,11 +412,11 @@ export class Arena {
       ? this.rng.randElement([8, 22, 36]) + this.rng.nextInt(-3, 4)
       : home.y + this.rng.nextInt(-10, 11);
     const col = duel
-      ? WIDTH - this.rng.nextInt(13, kind === "mortar" ? 28 : 36)
+      ? this.map.width() - this.rng.nextInt(13, kind === "mortar" ? 28 : 36)
       : home.x + this.rng.nextInt(-14, 15);
     let best = -1,
       score = Infinity;
-    for (let t = 0; t < WIDTH * HEIGHT; t++) {
+    for (let t = 0; t < this.tileCount; t++) {
       const distance =
         Math.abs(this.map.x(t) - col) + Math.abs(this.map.y(t) - row) * 2;
       if (distance >= score || this.placementError(side, t)) continue;
@@ -414,12 +436,12 @@ export class Arena {
   // site. A weapon built right on the center faces away from its home.
   forward(side: Side, tile: number): Point {
     if (this.players.length === 2) return { x: side === BLUE ? 1 : -1, y: 0 };
-    let x = center.x - (this.map.x(tile) + 0.5),
-      y = center.y - (this.map.y(tile) + 0.5);
+    let x = this.center.x - (this.map.x(tile) + 0.5),
+      y = this.center.y - (this.map.y(tile) + 0.5);
     if (x === 0 && y === 0) {
       const home = this.opponents.find((bot) => bot.side === side)?.home;
-      x = home ? middle - home.x : 1;
-      y = home ? Math.floor(center.y) - home.y : 0;
+      x = home ? this.center.x - (home.x + 0.5) : 1;
+      y = home ? this.center.y - (home.y + 0.5) : 0;
     }
     const len = Math.sqrt(x * x + y * y);
     return { x: x / len, y: y / len };
@@ -431,7 +453,8 @@ export class Arena {
     const col = this.map.x(tile),
       startRow = this.map.y(tile);
     const distance =
-      (middle - col) * dir.x + (Math.floor(center.y) - startRow) * dir.y;
+      (this.center.x - (col + 0.5)) * dir.x +
+      (this.center.y - (startRow + 0.5)) * dir.y;
     const reach =
       this.players.length === 2
         ? Math.max(THROW, distance)
@@ -466,8 +489,11 @@ export class Arena {
           ? {
               x:
                 x *
-                Math.max(24, x * ((side === BLUE ? WIDTH - 14 : 14) - gun.x)),
-              y: HEIGHT / 2 + 12 * arc.y - gun.y,
+                Math.max(
+                  24,
+                  x * ((side === BLUE ? this.map.width() - 14 : 14) - gun.x),
+                ),
+              y: this.center.y + 12 * arc.y - gun.y,
             }
           : { x: x - 0.24 * y * across, y: y + 0.24 * x * across };
       this.pods.push({ ...launch(side, dir, gun), source: gun });

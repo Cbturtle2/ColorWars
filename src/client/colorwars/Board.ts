@@ -3,7 +3,6 @@ import {
   BLUE,
   type Cannon,
   type TileChange,
-  HEIGHT,
   type Impact,
   type Kind,
   MORTAR_RADIUS,
@@ -12,7 +11,6 @@ import {
   type Side,
   sweep,
   type Point,
-  WIDTH,
 } from "@openfront/engine-lib/colorwars/Arena";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
@@ -30,11 +28,6 @@ const shades = [
   ["#ff8c37", "#ff9b42", "#ff9238", "#ffa147", "#f28632"],
 ];
 
-function tileColor(owner: number, tile: number) {
-  const colors = shades[owner];
-  return colors[((tile * 731) % 229) % colors.length];
-}
-
 const FLIP_SECONDS = 0.26;
 type Flip = TileChange & { start: number };
 
@@ -51,9 +44,11 @@ export class Board {
   private dirty = true;
   private w = 0;
   private h = 0;
-  private readonly water = new PseudoRandom(111).shuffleArray(
-    Array.from({ length: 850 }, (_, i) => i),
-  );
+  private readonly tint: Uint8Array;
+  private readonly cols: number;
+  private readonly rows: number;
+  private readonly waterCols: number;
+  private readonly water: number[];
   private readonly scenery: (Point & {
     tile: number;
     tree: boolean;
@@ -68,8 +63,21 @@ export class Board {
     readonly game: Arena,
   ) {
     this.c = canvas.getContext("2d", { alpha: false })!;
+    this.cols = game.map.width();
+    this.rows = game.map.height();
+    this.waterCols = this.cols / SCALE + 3;
+    const waterRows = this.rows / SCALE + 10;
+    this.water = new PseudoRandom(111).shuffleArray(
+      Array.from({ length: this.waterCols * waterRows }, (_, i) => i),
+    );
+    // Use stable tile shades independent of the row length so larger
+    // islands don't acquire diagonal bands.
+    const palette = new PseudoRandom(7349);
+    this.tint = Uint8Array.from({ length: game.tileCount }, () =>
+      palette.nextInt(0, shades[0].length),
+    );
     const rng = new PseudoRandom(481);
-    for (let i = 0; i < WIDTH * HEIGHT; i++) {
+    for (let i = 0; i < this.game.tileCount; i++) {
       if (!game.map.isLand(i)) continue;
       if (!rng.chance(game.map.isShoreline(i) ? 31 : 90)) continue;
       this.scenery.push({
@@ -90,8 +98,8 @@ export class Board {
     this.canvas.width = this.cache.width = Math.round(width * this.scale);
     this.canvas.height = this.cache.height = Math.round(height * this.scale);
     this.tall = height > width * 1.1;
-    const cols = this.tall ? HEIGHT : WIDTH,
-      rows = this.tall ? WIDTH : HEIGHT;
+    const cols = this.tall ? this.rows : this.cols,
+      rows = this.tall ? this.cols : this.rows;
     this.size = Math.min(
       width / (cols + 1.4 * SCALE),
       height / (rows + 1.35 * SCALE),
@@ -101,19 +109,19 @@ export class Board {
     this.dirty = true;
   }
   private screen({ x, y }: Point): Point {
-    return this.tall ? { x: y, y: WIDTH - x } : { x, y };
+    return this.tall ? { x: y, y: this.cols - x } : { x, y };
   }
   private cell(t: number) {
     return this.screen({
-      x: (t % WIDTH) + 0.5,
-      y: Math.floor(t / WIDTH) + 0.5,
+      x: this.game.map.x(t) + 0.5,
+      y: this.game.map.y(t) + 0.5,
     });
   }
   tileAt(clientX: number, clientY: number) {
     const box = this.canvas.getBoundingClientRect();
     const x = Math.floor((clientX - box.left - this.ox) / this.size);
     const y = Math.floor((clientY - box.top - this.oy) / this.size);
-    const col = this.tall ? WIDTH - 1 - y : x;
+    const col = this.tall ? this.cols - 1 - y : x;
     const row = this.tall ? x : y;
     const map = this.game.map;
     return map.isValidCoord(col, row) ? map.ref(col, row) : -1;
@@ -166,8 +174,8 @@ export class Board {
     }
     const map = this.game.map;
     const island = new Path2D();
-    for (let col = 0; col < WIDTH; col += SCALE)
-      for (let row = 0; row < HEIGHT; row += SCALE) {
+    for (let col = 0; col < this.cols; col += SCALE)
+      for (let row = 0; row < this.rows; row += SCALE) {
         if (!map.isLand(map.ref(col, row))) continue;
         const p = this.screen({ x: col + SCALE / 2, y: row + SCALE / 2 });
         island.roundRect(
@@ -200,13 +208,13 @@ export class Board {
       c.restore();
     }
     c.scale(1 / SCALE, 1 / SCALE);
-    for (let t = 0; t < WIDTH * HEIGHT; t++)
+    for (let t = 0; t < this.game.tileCount; t++)
       if (map.isLand(t)) this.paint(c, t);
     this.dirty = false;
   }
   private paint(c: CanvasRenderingContext2D, t: number) {
     const { x, y } = this.cell(t);
-    c.fillStyle = tileColor(this.game.map.ownerID(t), t);
+    c.fillStyle = shades[this.game.map.ownerID(t)][this.tint[t]];
     c.fillRect(x - 0.51, y - 0.51, 1.02, 1.02);
     c.fillStyle = "#15345432";
     c.fillRect(x - 0.5, y + 0.41, 1, 0.09);
@@ -271,7 +279,7 @@ export class Board {
       c.lineTo(x + w + tilt, top + 2 * h);
       c.lineTo(x - w - tilt, top + 2 * h);
       c.closePath();
-      c.fillStyle = tileColor(t < 0.5 ? flip.from : flip.to, tile);
+      c.fillStyle = shades[t < 0.5 ? flip.from : flip.to][this.tint[tile]];
       c.fill();
       c.strokeStyle = "#fffbd2";
       c.lineWidth = 0.13 * lift;
@@ -316,7 +324,7 @@ export class Board {
     if (this.game.weaponError(BLUE, this.kind)) return;
     if (this.showSites) {
       c.fillStyle = "#8affd668";
-      for (let t = 0; t < WIDTH * HEIGHT; t++) {
+      for (let t = 0; t < this.game.tileCount; t++) {
         if (this.game.placementError(BLUE, t)) continue;
         const { x, y } = this.cell(t);
         c.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
@@ -380,6 +388,8 @@ export class Board {
     c.restore();
   }
   draw(now: number) {
+    // A hidden or not-yet-laid-out canvas cannot be a drawImage source.
+    if (!this.cache.width || !this.cache.height) return;
     if (this.dirty) this.terrain();
     const c = this.c;
     const motion = !prefersReducedMotion();
@@ -396,14 +406,14 @@ export class Board {
     // Small wakes and glints drift just beyond the shore.
     for (let i = 0; i < 410; i++) {
       const index = this.water[i];
-      const x = (index % 34) - 1.5,
-        y = Math.floor(index / 34) - 5;
+      const x = (index % this.waterCols) - 1.5,
+        y = Math.floor(index / this.waterCols) - 5;
       const col = Math.floor(x * SCALE),
         row = Math.floor(y * SCALE);
       const map = this.game.map;
       if (map.isValidCoord(col, row) && map.isLand(map.ref(col, row))) continue;
       const p = this.tall
-        ? { x: y + 0.25, y: WIDTH / SCALE - x }
+        ? { x: y + 0.25, y: this.cols / SCALE - x }
         : { x, y: y + 0.25 };
       const alpha = 0.5 + 0.5 * Math.sin(i + time * 1.45);
       c.globalAlpha = 0.08 + 0.55 * alpha;

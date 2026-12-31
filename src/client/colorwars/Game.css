@@ -547,6 +547,12 @@ label {
   margin: 12px 0;
   font-size: 15px;
 }
+#islandSize {
+  display: block;
+  margin-top: 2px;
+  color: #a9dfff;
+  font-size: 12px;
+}
 select {
   font-size: 14px;
   padding: 8px;
