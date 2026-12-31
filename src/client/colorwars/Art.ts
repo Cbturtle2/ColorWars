@@ -1,14 +1,51 @@
-import {
-  BLUE,
-  type Kind,
-  type Side,
-} from "@openfront/engine-lib/colorwars/Arena";
+import { type Kind, type Side } from "@openfront/engine-lib/colorwars/Arena";
 
 type Ctx = CanvasRenderingContext2D;
 const ink = "#132746";
-export const team = ["#ffc433", "#249bff", "#ff4754"];
-const bright = ["#ffef91", "#8ceeff", "#ffb898"];
-const dark = ["#ab5d17", "#1754bf", "#be2546"];
+export const team = [
+  "#ffc433",
+  "#249bff",
+  "#ff4754",
+  "#12bf6b",
+  "#ffcf20",
+  "#9e65fa",
+  "#15d9d4",
+  "#f454b7",
+  "#ff8528",
+];
+const bright = [
+  "#ffef91",
+  "#8ceeff",
+  "#ffb898",
+  "#9fffa9",
+  "#fff897",
+  "#e3b5ff",
+  "#9ffffb",
+  "#ffc2f1",
+  "#ffdb88",
+];
+export const dark = [
+  "#ab5d17",
+  "#1754bf",
+  "#be2546",
+  "#08734e",
+  "#b17d0c",
+  "#5c2bb3",
+  "#007c81",
+  "#a82570",
+  "#b54c14",
+];
+export const pellet = [
+  "#fff3af",
+  "#92faff",
+  "#ffe992",
+  "#baff97",
+  "#fffabb",
+  "#f1c6ff",
+  "#9bfff7",
+  "#ffd3f5",
+  "#ffce89",
+];
 
 export function disk(
   c: Ctx,
@@ -186,94 +223,6 @@ export function rock(c: Ctx, x: number, y: number, s: number) {
   c.restore();
 }
 
-export function flag(c: Ctx, owner: number, time: number) {
-  c.save();
-  c.scale(1.17, 1.17);
-  oval(c, 0.07, 0.15, 0.55, 0.28, "#19344650");
-  oval(c, 0, 0.08, 0.45, 0.24, ink);
-  oval(c, 0, -0.015, 0.44, 0.23, "#fff4cb");
-  oval(c, 0, -0.015, 0.36, 0.17, dark[owner]);
-  oval(c, 0, -0.048, 0.31, 0.14, team[owner]);
-  box(c, -0.105, -1.13, 0.09, 1.14, 0.04, "#fdf5c5", ink, 0.05);
-  disk(c, -0.061, -1.11, 0.088, "#fff7c5", ink, 0.04);
-  const wave = Math.sin(time * 3) * 0.055;
-  poly(
-    c,
-    ink,
-    -0.03,
-    -1.06,
-    0.32,
-    -1.13,
-    0.83,
-    -1.05 + wave,
-    0.67,
-    -0.8 + wave,
-    0.84,
-    -0.56 + wave,
-    0.35,
-    -0.64,
-    -0.03,
-    -0.57,
-  );
-  poly(
-    c,
-    team[owner],
-    -0.012,
-    -1.01,
-    0.32,
-    -1.08,
-    0.74,
-    -1.01 + wave,
-    0.59,
-    -0.8 + wave,
-    0.735,
-    -0.63 + wave,
-    0.34,
-    -0.7,
-    -0.012,
-    -0.63,
-  );
-  poly(
-    c,
-    bright[owner],
-    -0.01,
-    -1.01,
-    0.32,
-    -1.08,
-    0.73,
-    -1.01 + wave,
-    0.32,
-    -1,
-    -0.01,
-    -0.92,
-  );
-  poly(
-    c,
-    "#fffde5",
-    0.265,
-    -0.99,
-    0.316,
-    -0.9,
-    0.425,
-    -0.881,
-    0.35,
-    -0.805,
-    0.36,
-    -0.724,
-    0.269,
-    -0.771,
-    0.16,
-    -0.732,
-    0.19,
-    -0.829,
-    0.118,
-    -0.906,
-    0.216,
-    -0.908,
-  );
-  c.restore();
-}
-
 // Keep the silhouettes distinct at both board and toolbar scale.
 export function weapon(
   c: Ctx,
@@ -284,7 +233,7 @@ export function weapon(
 ) {
   const body = team[side],
     shade = dark[side];
-  const glow = side === BLUE ? "#6efffa" : "#ffdc54";
+  const glow = pellet[side];
   c.save();
   c.lineJoin = "round";
   box(c, -0.97, -0.66, 2.1, 1.94, 0.32, "#08214455");
@@ -377,7 +326,7 @@ export function shell(
   side: Side,
   angle: number,
 ) {
-  const glow = side === BLUE ? "#70ffff" : "#ffdc66";
+  const glow = pellet[side];
   c.save();
   c.rotate(angle);
   if (kind === "starburst") {

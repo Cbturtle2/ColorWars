@@ -2,7 +2,7 @@ import {
   Arena,
   BLUE,
   type Cannon,
-  flags,
+  type TileChange,
   HEIGHT,
   type Impact,
   type Kind,
@@ -16,18 +16,33 @@ import {
 } from "@openfront/engine-lib/colorwars/Arena";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import { weapon, shell, disk, flag, pine, rock, team } from "./Art";
+import { weapon, shell, disk, pine, rock, team, dark, pellet } from "./Art";
 
 const shades = [
   ["#ebce88", "#f5d995", "#f0d18b", "#f4d591", "#eccc80"],
   ["#3b9ef3", "#3eabfc", "#38a5ff", "#41afff", "#3599f3"],
   ["#fa6364", "#ff746a", "#ff6865", "#ff726b", "#f65c61"],
+  ["#3bc975", "#4ad783", "#42d07d", "#52db87", "#32c473"],
+  ["#f6cf37", "#ffda49", "#ffd540", "#ffde53", "#f5c537"],
+  ["#a277ed", "#ad86ff", "#a980fa", "#b28bff", "#9c70e7"],
+  ["#21cbc4", "#33dfd7", "#2ad6d2", "#39e3d9", "#1fc6c0"],
+  ["#ec66b4", "#f97ac7", "#f36cbc", "#fa81ca", "#e561ac"],
+  ["#ff8c37", "#ff9b42", "#ff9238", "#ffa147", "#f28632"],
 ];
+
+function tileColor(owner: number, tile: number) {
+  const colors = shades[owner];
+  return colors[((tile * 731) % 229) % colors.length];
+}
+
+const FLIP_SECONDS = 0.26;
+type Flip = TileChange & { start: number };
 
 export class Board {
   private readonly cache = document.createElement("canvas");
   private readonly c: CanvasRenderingContext2D;
   private readonly fx: (Impact & { time: number })[] = [];
+  private readonly flips = new Map<number, Flip>();
   private size = 1;
   private scale = 1;
   private ox = 0;
@@ -45,10 +60,8 @@ export class Board {
     size: number;
   })[] = [];
   kind: Kind = "cannon";
-  previewKind: Kind | null = null;
-  placing = false;
+  showSites = false;
   hoverTile = -1;
-  selectedTile = -1;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -57,8 +70,7 @@ export class Board {
     this.c = canvas.getContext("2d", { alpha: false })!;
     const rng = new PseudoRandom(481);
     for (let i = 0; i < WIDTH * HEIGHT; i++) {
-      if (!game.map.isLand(i) || Math.abs(game.map.x(i) - (WIDTH - 1) / 2) < 6)
-        continue;
+      if (!game.map.isLand(i)) continue;
       if (!rng.chance(game.map.isShoreline(i) ? 31 : 90)) continue;
       this.scenery.push({
         tile: i,
@@ -194,9 +206,7 @@ export class Board {
   }
   private paint(c: CanvasRenderingContext2D, t: number) {
     const { x, y } = this.cell(t);
-    const owner = this.game.map.ownerID(t);
-    const colors = shades[owner];
-    c.fillStyle = colors[((t * 731) % 229) % colors.length];
+    c.fillStyle = tileColor(this.game.map.ownerID(t), t);
     c.fillRect(x - 0.51, y - 0.51, 1.02, 1.02);
     c.fillStyle = "#15345432";
     c.fillRect(x - 0.5, y + 0.41, 1, 0.09);
@@ -205,10 +215,68 @@ export class Board {
     c.fillRect(x - 0.5, y - 0.5, 1, 0.08);
   }
   record(now: number) {
-    for (const hit of this.game.impacts) this.fx.push({ ...hit, time: now });
-    if (this.dirty || !this.game.changed.length) return;
+    for (const hit of this.game.impacts) {
+      if (hit.effect !== "hit") this.fx.push({ ...hit, time: now });
+    }
+    if (!this.game.changed.length) return;
+    const motion = !prefersReducedMotion();
     const c = this.cache.getContext("2d")!;
-    for (const tile of this.game.changed) this.paint(c, tile);
+    const blasts = this.game.impacts.filter((hit) => hit.effect === "mortar");
+    for (const change of this.game.changed) {
+      const { tile } = change;
+      if (!this.dirty) this.paint(c, tile);
+      if (!motion) continue;
+      // A recapture can happen before the first flip shows its new face.
+      const prev = this.flips.get(tile);
+      const from =
+        prev && now < prev.start + FLIP_SECONDS / 2 ? prev.from : change.from;
+      // A mortar turns the tiles over in a ripple from the impact point.
+      let delay = 0;
+      for (const blast of blasts) {
+        if (blast.side !== change.to) continue;
+        const dx = this.game.map.x(tile) + 0.5 - blast.x;
+        const dy = this.game.map.y(tile) + 0.5 - blast.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance <= MORTAR_RADIUS) {
+          delay = 0.016 * distance;
+          break;
+        }
+      }
+      this.flips.set(tile, { ...change, from, start: now + delay });
+    }
+  }
+
+  // The terrain cache and hit testing already have the new owner. Only
+  // the moving face is transient, so a resize or pause loses no captures.
+  private drawFlips(now: number) {
+    const c = this.c;
+    for (const [tile, flip] of this.flips) {
+      const t = Math.max(0, (now - flip.start) / FLIP_SECONDS);
+      if (t >= 1) {
+        this.flips.delete(tile);
+        continue;
+      }
+      const { x, y } = this.cell(tile);
+      const lift = Math.sin(Math.PI * t);
+      const facing = Math.cos(Math.PI * t);
+      const w = 0.5 + 0.14 * lift;
+      const h = Math.max(0.055, Math.abs(facing) * w);
+      const tilt = 0.13 * lift * Math.sign(facing);
+      c.fillStyle = dark[flip.to];
+      c.fillRect(x - 0.5, y - 0.5, 1, 1);
+      const top = y - 0.42 * lift - h;
+      c.beginPath();
+      c.moveTo(x - w + tilt, top);
+      c.lineTo(x + w - tilt, top);
+      c.lineTo(x + w + tilt, top + 2 * h);
+      c.lineTo(x - w - tilt, top + 2 * h);
+      c.closePath();
+      c.fillStyle = tileColor(t < 0.5 ? flip.from : flip.to, tile);
+      c.fill();
+      c.strokeStyle = "#fffbd2";
+      c.lineWidth = 0.13 * lift;
+      if (lift > 0) c.stroke();
+    }
   }
 
   private marker(target: Point, side: Side, preview = false) {
@@ -216,7 +284,7 @@ export class Board {
     const p = this.screen(target);
     c.save();
     c.translate(p.x, p.y);
-    const color = side === BLUE ? "#47dfff" : "#ff8560";
+    const color = team[side];
     if (preview) {
       c.setLineDash([0.55, 0.45]);
       disk(c, 0, 0, MORTAR_RADIUS, "#fff7c429", "#fff5ad", 0.17);
@@ -245,7 +313,8 @@ export class Board {
 
   private sites() {
     const c = this.c;
-    if (this.placing) {
+    if (this.game.weaponError(BLUE, this.kind)) return;
+    if (this.showSites) {
       c.fillStyle = "#8affd668";
       for (let t = 0; t < WIDTH * HEIGHT; t++) {
         if (this.game.placementError(BLUE, t)) continue;
@@ -253,11 +322,12 @@ export class Board {
         c.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
       }
     }
-    const tile = this.placing ? this.hoverTile : this.selectedTile;
-    if (tile < 0) return;
+    const tile = this.hoverTile;
+    if (tile < 0 || this.game.map.ownerID(tile) !== BLUE) return;
     const { x, y } = this.cell(tile);
     const valid = !this.game.placementError(BLUE, tile);
-    const kind = this.previewKind ?? this.kind;
+    if (!valid && !this.showSites) return;
+    const kind = this.kind;
     c.save();
     c.translate(x, y);
     disk(
@@ -270,9 +340,11 @@ export class Board {
       0.19,
     );
     if (valid) {
-      c.globalAlpha = 0.85;
+      c.globalAlpha = 0.63;
       c.scale(2.2, 2.2);
-      weapon(c, kind, BLUE, this.tall ? -Math.PI / 2 : 0, 0);
+      const dir = this.game.forward(BLUE, tile);
+      const bearing = Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
+      weapon(c, kind, BLUE, bearing, 0);
     }
     c.restore();
     if (valid && kind === "mortar")
@@ -350,6 +422,8 @@ export class Board {
       }
     }
     c.restore();
+    if (motion && !this.game.result) this.drawFlips(now);
+    else this.flips.clear();
     for (const prop of this.scenery) {
       if (
         this.game.cannons.some(
@@ -361,36 +435,20 @@ export class Board {
       if (prop.tree) pine(c, p.x, p.y, prop.size, prop.tile % 2 === 0);
       else rock(c, p.x, p.y, prop.size * 0.68);
     }
-    for (const t of flags) {
-      const { x, y } = this.cell(t);
-      c.save();
-      c.translate(x, y + 0.3);
-      c.scale(2.4, 2.4);
-      flag(c, this.game.map.ownerID(t), time + t);
-      c.restore();
-    }
     for (const shot of this.game.rounds) {
       const p = this.screen(shot);
       const tail = this.screen({
         x: shot.x - shot.dx * 1.24,
         y: shot.y - shot.dy * 1.24,
       });
-      const color = shot.side === BLUE ? "#92faff" : "#ffe992";
+      const color = pellet[shot.side];
       c.beginPath();
       c.moveTo(tail.x, tail.y);
       c.lineTo(p.x, p.y);
-      c.strokeStyle = shot.side === BLUE ? "#abffff99" : "#ffe280a8";
+      c.strokeStyle = color + "99";
       c.lineWidth = 0.47;
       c.stroke();
-      disk(
-        c,
-        p.x,
-        p.y,
-        0.43,
-        color,
-        shot.side === BLUE ? "#0e638f" : "#aa3228",
-        0.12,
-      );
+      disk(c, p.x, p.y, 0.43, color, dark[shot.side], 0.12);
     }
     for (const gun of this.game.cannons) this.base(gun);
     for (const gun of this.game.cannons) {
@@ -407,7 +465,7 @@ export class Board {
       c.beginPath();
       c.moveTo(end.x, end.y);
       c.lineTo(p.x, p.y);
-      c.strokeStyle = pod.side === BLUE ? "#72edff98" : "#ffca6ea6";
+      c.strokeStyle = pellet[pod.side] + "99";
       c.lineWidth = 0.88;
       c.stroke();
       c.lineWidth = 0.28;
@@ -457,7 +515,7 @@ export class Board {
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
       const radius = f.effect === "mortar" ? MORTAR_RADIUS : big ? 4.4 : 1;
-      const color = f.side === BLUE ? "#aeffff" : "#fff59c";
+      const color = pellet[f.side];
       disk(
         c,
         p.x,
@@ -481,6 +539,6 @@ export class Board {
         }
     }
     c.globalAlpha = 1;
-    if (this.placing || this.selectedTile >= 0) this.sites();
+    if (this.showSites || this.hoverTile >= 0) this.sites();
   }
 }

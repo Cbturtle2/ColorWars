@@ -3,6 +3,7 @@ import {
   BLUE,
   RED,
   type Kind,
+  type Side,
   kinds,
   weapons,
   FRAGMENTS,
@@ -15,7 +16,7 @@ import {
 } from "@openfront/engine-lib/colorwars/Arena";
 import { colorwars } from "resources/lang/en.json";
 import { setStandaloneTranslations, translateText } from "../Translate";
-import { weapon } from "./Art";
+import { team, weapon } from "./Art";
 import { Board } from "./Board";
 import "./Game.css";
 
@@ -41,8 +42,7 @@ document.querySelectorAll<HTMLElement>("[data-name]").forEach((e) => {
 
 const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
-const build = el("build");
-const site = el("site");
+const scores = new Map<Side, HTMLElement>();
 const limits = {
   max: MAX_CANNONS,
   balls: FRAGMENTS,
@@ -83,38 +83,77 @@ const buttons = kinds.map((kind, i) => {
   b.append(icon, info, key);
   b.addEventListener("click", () => choose(kind));
   el("modes").append(b);
-  const action = document.createElement("button");
-  action.append(icon.cloneNode(), info.cloneNode(true));
-  (action.firstChild as HTMLCanvasElement)
-    .getContext("2d")!
-    .drawImage(icon, 0, 0);
-  for (const event of ["pointerenter", "focus"])
-    action.addEventListener(event, () => {
-      board.previewKind = kind;
-    });
-  for (const event of ["pointerleave", "blur"])
-    action.addEventListener(event, () => {
-      board.previewKind = null;
-    });
-  action.addEventListener("click", () => {
-    board.kind = kind;
-    place(board.selectedTile);
-  });
-  site.append(action);
-  return { b, action, kind };
+  return { b, kind };
 });
+
 function choose(kind: Kind) {
-  const cancel = board.placing && board.kind === kind;
-  cancelBuild();
   board.kind = kind;
-  if (!cancel) toggleBuild();
+  board.showSites = true;
+  feedbackUntil = 0;
 }
+
+function playerName(side: Side) {
+  return side === BLUE ? text("you") : text("bot", { id: side - 1 });
+}
+
+function playerBadge(side: Side) {
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  badge.style.setProperty("--team", team[side]);
+  badge.title = playerName(side);
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = badge.title;
+  badge.append(name);
+  return badge;
+}
+
+function setupScores() {
+  scores.clear();
+  const multi = game.players.length > 2;
+  document
+    .querySelectorAll<HTMLElement>(".score .label, .score .track")
+    .forEach((node) => (node.hidden = multi));
+  const left = el("scoresLeft"),
+    right = el("scoresRight");
+  for (const group of [left, right]) {
+    group.hidden = !multi;
+    group.replaceChildren();
+  }
+  if (!multi) return;
+  for (const side of game.players) {
+    const badge = playerBadge(side);
+    const value = document.createElement("strong");
+    scores.set(side, value);
+    badge.append(value);
+    const group = side <= Math.ceil(game.players.length / 2) ? left : right;
+    group.append(badge);
+  }
+}
+
+function showStandings() {
+  const list = el("standings");
+  list.replaceChildren();
+  const order = [...game.players].sort((a, b) => game.land[b] - game.land[a]);
+  for (const side of order) {
+    const row = document.createElement("li");
+    const tiles = document.createElement("span");
+    tiles.textContent = text("tiles", { count: game.land[side] });
+    const percent = document.createElement("strong");
+    percent.textContent = game.percent(side).toFixed(1) + "%";
+    row.append(playerBadge(side), tiles, percent);
+    list.append(row);
+  }
+}
+
 function start(rules: Rules) {
   game = new Arena(rules, Math.floor(performance.now()));
   board = new Board(canvas, game);
   time = 1;
   feedbackUntil = 0;
   accumulator = 0;
+  setupScores();
+  put("playersTitle", text("playerCount", { count: game.players.length }));
   put("enemy", text(rules.opponent === 0 ? "training" : "cpu"));
   put("goal", text("goal", { goal: GOAL }));
   put("max", "/ " + CAPACITY);
@@ -124,13 +163,20 @@ function start(rules: Rules) {
 function hud() {
   const left = game.secondsLeft;
   put("time", Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
-  for (const [side, label, bar] of [
-    [BLUE, "blue", "bbar"],
-    [RED, "red", "rbar"],
-  ] as const) {
-    const pct = game.percent(side);
-    put(label, pct.toFixed(1) + "%");
-    el(bar).style.width = pct + "%";
+  if (scores.size) {
+    for (const [side, value] of scores) {
+      const pct = game.percent(side).toFixed(1) + "%";
+      if (value.textContent !== pct) value.textContent = pct;
+    }
+  } else {
+    for (const [side, label, bar] of [
+      [BLUE, "blue", "bbar"],
+      [RED, "red", "rbar"],
+    ] as const) {
+      const pct = game.percent(side);
+      put(label, pct.toFixed(1) + "%");
+      el(bar).style.width = pct + "%";
+    }
   }
   const stock = game.troops[BLUE];
   put("troops", String(Math.floor(stock)));
@@ -138,30 +184,20 @@ function hud() {
   el("fill").style.width = (stock / CAPACITY) * 100 + "%";
   const count = game.count(BLUE);
   const full = count >= MAX_CANNONS;
-  for (const { b, action, kind } of buttons) {
+  for (const { b, kind } of buttons) {
     b.setAttribute("aria-pressed", String(kind === board.kind));
-    const disabled = String(full || stock < weapons[kind].cost);
-    b.setAttribute("aria-disabled", disabled);
-    action.setAttribute("aria-disabled", disabled);
+    b.classList.toggle("low", full || stock < weapons[kind].cost);
   }
-  build.setAttribute(
-    "aria-disabled",
-    String(full || stock < weapons[board.kind].cost),
+  put(
+    "playersInfo",
+    game.started ? text("count", { ...limits, count }) : text("settings"),
   );
-  put("buildTitle", text(board.placing ? "cancel" : "build"));
-  put("buildInfo", text("count", { ...limits, count }));
-  if (board.selectedTile >= 0) {
-    const error = game.placementError(BLUE, board.selectedTile);
-    if (error) {
-      cancelBuild();
-      notify(error);
-    }
-  }
   let hint = "";
   if (feedbackUntil > time) hint = feedback;
-  else if (board.placing) hint = text(board.kind + "Info", limits);
-  else if (!game.started && site.hidden) hint = text("ready");
-  else if (game.started && !count && site.hidden) hint = text("rebuild");
+  else if (!game.land[BLUE]) hint = text("noLand");
+  else if (board.showSites) hint = text(board.kind + "Info", limits);
+  else if (!game.started) hint = text("ready");
+  else if (!count) hint = text("rebuild");
   put("hint", hint);
 }
 
@@ -173,100 +209,54 @@ function notify(key: string) {
   });
   feedbackUntil = time + 1.6;
 }
-function cancelBuild() {
-  board.placing = false;
+function clearPreview() {
+  board.showSites = false;
   board.hoverTile = -1;
-  board.previewKind = null;
-  board.selectedTile = -1;
-  site.hidden = true;
-  build.setAttribute("aria-pressed", "false");
   feedbackUntil = 0;
 }
-function canBuild() {
-  if (game.count(BLUE) >= MAX_CANNONS) notify("limit");
-  else if (game.troops[BLUE] < weapons[board.kind].cost) notify("low");
-  else return true;
-  return false;
-}
-function toggleBuild() {
-  const wasPlacing = board.placing;
-  cancelBuild();
-  if (wasPlacing || !canBuild()) return;
-  board.placing = true;
-  build.setAttribute("aria-pressed", "true");
-}
-function place(tile: number) {
-  const error = game.placementError(BLUE, tile);
-  if (error) {
-    notify(error);
-    return;
-  }
-  if (canBuild() && game.build(BLUE, tile, board.kind)) {
-    cancelBuild();
-    notify("built");
-  }
-}
-function positionSite() {
-  if (site.hidden) return;
-  const { x, y } = board.anchor(board.selectedTile);
-  const w = site.offsetWidth,
-    h = site.offsetHeight;
-  const top = y - h - 32;
-  site.style.left =
-    Math.max(6, Math.min(x - w / 2, canvas.clientWidth - w - 6)) + "px";
-  site.style.top = (top < 6 ? y + 28 : top) + "px";
-}
-function selectTile(e: MouseEvent) {
+
+canvas.addEventListener("click", (e) => {
   if (sheet || game.result) return;
   const tile = board.tileAt(e.clientX, e.clientY);
-  if (board.placing) {
-    place(tile);
-    return;
+  const error =
+    game.placementError(BLUE, tile) ?? game.weaponError(BLUE, board.kind);
+  if (error) notify(error);
+  else if (game.build(BLUE, tile, board.kind)) {
+    clearPreview();
+    notify("built");
   }
-  const previous = board.selectedTile;
-  cancelBuild();
-  if (previous === tile && previous >= 0) return;
-  const error = game.placementError(BLUE, tile);
-  if (error) {
-    if (previous < 0) notify(error);
-    return;
-  }
-  if (game.count(BLUE) >= MAX_CANNONS) {
-    notify("limit");
-    return;
-  }
-  board.selectedTile = tile;
-  site.hidden = false;
-  positionSite();
-}
-canvas.addEventListener("click", selectTile);
-canvas.addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-  selectTile(e);
 });
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointermove", (e) => {
-  if (board.placing && e.isPrimary)
+  if (e.isPrimary && !sheet)
     board.hoverTile = board.tileAt(e.clientX, e.clientY);
 });
 canvas.addEventListener("pointerleave", () => {
   board.hoverTile = -1;
 });
-build.addEventListener("click", toggleBuild);
+el("playersButton").onclick = () => {
+  show("settings");
+  el("players").focus();
+};
 
 const select = (name: string) => el(name) as HTMLSelectElement;
 function hide() {
   sheet = "";
   modal.close();
-  cancelBuild();
+  clearPreview();
   lastFrame = performance.now();
 }
 function show(page: Exclude<typeof sheet, "">) {
-  cancelBuild();
+  clearPreview();
   sheet = page;
   el("close").hidden = page === "end";
   el("rules").hidden = page !== "settings";
   el("instructions").hidden = page !== "help";
   el("summary").hidden = page !== "end";
+  const standings =
+    game.players.length > 2 && (page === "pause" || page === "end");
+  el("standings").hidden = !standings;
+  if (standings) showStandings();
   el("secondary").hidden = page === "help" || page === "settings";
   if (page === "settings") {
     for (const key of Object.keys(defaultRules) as (keyof Rules)[])
@@ -276,13 +266,17 @@ function show(page: Exclude<typeof sheet, "">) {
     const { winner, reason } = game.result!;
     put(
       "title",
-      text(winner === 0 ? "tie" : winner === BLUE ? "winText" : "loseText"),
+      winner !== 0 && winner !== BLUE && standings
+        ? text("winner", { name: playerName(winner) })
+        : text(winner === 0 ? "tie" : winner === BLUE ? "winText" : "loseText"),
     );
     put(
       "summary",
-      text(reason) +
-        " " +
-        text("score", { blue: game.land[BLUE], red: game.land[RED] }),
+      standings
+        ? text(reason)
+        : text(reason) +
+            " " +
+            text("score", { blue: game.land[BLUE], red: game.land[RED] }),
     );
     put("primary", text("again"));
     put("secondary", text("settings"));
@@ -337,12 +331,6 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat) return;
-  if (e.code === "KeyC") toggleBuild();
-  if (e.code === "Escape" && (board.placing || !site.hidden)) {
-    e.preventDefault();
-    cancelBuild();
-    return;
-  }
   if (e.code === "KeyP" || e.code === "Escape") {
     e.preventDefault();
     show("pause");
@@ -355,7 +343,6 @@ document.addEventListener("visibilitychange", () => {
 });
 new ResizeObserver(() => {
   board.resize();
-  positionSite();
   board.draw(time);
 }).observe(canvas);
 function frame(stamp: number) {

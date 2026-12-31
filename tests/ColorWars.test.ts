@@ -12,7 +12,6 @@ import {
   FRAGMENTS,
   MORTAR_RADIUS,
   defaultRules,
-  flags,
   kinds,
   weapons,
   sweep,
@@ -38,6 +37,7 @@ function practice(kind: Kind = "cannon") {
 describe("ColorWars deployment", () => {
   it("waits with equal land, no units and a full clock until the first valid placement", () => {
     const a = new Arena();
+    expect(a.players).toEqual([BLUE, RED]);
     expect(a.map.numLandTiles()).toBe(3393);
     expect(a.land[BLUE]).toBe(a.land[RED]);
     for (let t = 0; t < WIDTH * HEIGHT; t++) {
@@ -46,7 +46,7 @@ describe("ColorWars deployment", () => {
       expect(a.map.ownerID(t)).toBe([0, RED, BLUE][a.map.ownerID(mirror)]);
     }
     expect(a.build(RED, a.map.ref(66, 22), "cannon")).toBe(false);
-    expect(a.build(BLUE, flags[1], "mortar")).toBe(false);
+    expect(a.build(BLUE, a.map.ref(46, 22), "mortar")).toBe(false);
     advance(a, 20 * FPS);
     expect(a.started).toBe(false);
     expect(a.cannons).toHaveLength(0);
@@ -71,7 +71,7 @@ describe("ColorWars deployment", () => {
     expect(a.cannons[0].lastShot).toBeGreaterThan(0);
     expect(a.troops[BLUE]).toBeGreaterThan(10 - weapons[kind].cost);
   });
-  it("rejects invalid terrain, moved borders, other weapons and flags without spending", () => {
+  it("rejects invalid terrain, moved borders and nearby weapons without spending", () => {
     const a = practice();
     a.troops[BLUE] = CAPACITY;
     for (const t of [
@@ -85,7 +85,7 @@ describe("ColorWars deployment", () => {
     ]) {
       expect(a.build(BLUE, t, "cannon")).toBe(false);
     }
-    expect(a.placementError(BLUE, flags[1] - 1)).toBe("flagTile");
+    expect(a.placementError(BLUE, a.map.ref(45, 22))).toBeNull();
     const t = a.map.ref(23, 22);
     expect(a.placementError(BLUE, t)).toBeNull();
     a.map.setOwnerID(t, RED);
@@ -200,10 +200,10 @@ describe("Automatic weapons", () => {
     a.step();
     expect(a.shells).toHaveLength(0);
     expect(a.land[BLUE] - initial).toBe(113);
-    expect(a.changed.every((t) => a.map.isLand(t))).toBe(true);
+    expect(a.changed.every(({ tile }) => a.map.isLand(tile))).toBe(true);
     expect(a.map.ownerID(a.map.ref(55 + MORTAR_RADIUS, 22))).toBe(BLUE);
     expect(a.map.ownerID(a.map.ref(55 + MORTAR_RADIUS, 23))).toBe(RED);
-    expect(a.map.ownerID(flags[1])).toBe(0);
+    expect(a.map.ownerID(a.map.ref(46, 22))).toBe(0);
     expect(a.income(RED)).toBeGreaterThan(a.income(BLUE));
     advance(a, weapons.mortar.interval);
     expect(a.land[BLUE] - initial).toBe(113);
@@ -215,7 +215,7 @@ describe("Automatic weapons", () => {
     advance(a, 63);
     expect(a.changed.length).toBeGreaterThan(0);
     expect(a.changed.length).toBeLessThan(113);
-    expect(a.changed.every((t) => a.map.isLand(t))).toBe(true);
+    expect(a.changed.every(({ tile }) => a.map.isLand(tile))).toBe(true);
     expect(a.land.reduce((n, m) => n + m)).toBe(a.map.numLandTiles());
   });
   it("sends Starburst through neutral and enemy territory without painting and bursts at the far coast", () => {
@@ -280,7 +280,7 @@ describe("Automatic weapons", () => {
 });
 
 describe("Pellet travel", () => {
-  it("consumes each pellet after one capture, including sand, flags and enemy tiles", () => {
+  it("consumes each pellet after one capture, including sand and enemy tiles", () => {
     const a = practice();
     const n = a.land[BLUE],
       income = a.income(BLUE);
@@ -291,8 +291,11 @@ describe("Pellet travel", () => {
       expect(a.map.ownerID(a.map.ref(46 + i, 22))).toBe(BLUE);
       expect(a.map.ownerID(a.map.ref(47 + i, 22))).toBe(RED);
       expect(a.land[BLUE]).toBe(n + 1 + i);
+      expect(a.changed).toEqual([
+        { tile: a.map.ref(46 + i, 22), from: i === 0 ? 0 : RED, to: BLUE },
+      ]);
     }
-    expect(a.income(BLUE)).toBeCloseTo(income + 0.08);
+    expect(a.income(BLUE)).toBeCloseTo(income);
     expect(a.land[RED]).toBe(n - 3);
   });
   it("banks off the northern coast and stops at the first foreign tile", () => {
@@ -341,6 +344,82 @@ describe("Pellet travel", () => {
   });
 });
 
+describe("Local free-for-all", () => {
+  it.each([1, 2.5, 9])("rejects %s players", (players) => {
+    expect(() => new Arena({ ...defaultRules, players })).toThrow(RangeError);
+  });
+  it.each([3, 4, 5, 6, 7, 8])(
+    "gives %i players equal land and independent deployments",
+    (players) => {
+      const a = new Arena({ ...defaultRules, players });
+      expect(a.players.length).toBe(players);
+      expect(a.land[0]).toBe(a.map.numLandTiles() % players);
+      const share = Math.floor(a.map.numLandTiles() / players);
+      expect(a.land.slice(1)).toEqual(Array(players).fill(share));
+      advance(a, FPS);
+      expect(a.cannons).toHaveLength(0);
+      expect(a.leader()).toBe(0);
+      expect(a.build(BLUE, a.map.ref(16, 22), "mortar")).toBe(true);
+      expect(a.troops.slice(2)).toEqual(Array(players - 1).fill(10));
+      advance(a, FPS);
+      for (const side of a.players) {
+        expect(a.count(side)).toBe(1);
+        const gun = a.cannons.find((g) => g.side === side)!;
+        expect(a.map.ownerID(gun.tile)).toBe(side);
+        expect(gun.lastShot).toBeGreaterThan(0);
+        expect(a.troops[side]).toBeLessThan(6);
+      }
+    },
+  );
+  it("keeps ownership, scores and weapons consistent throughout an eight-player match", () => {
+    const play = () => {
+      const a = new Arena({ ...defaultRules, players: 8, seconds: 30 }, 653);
+      expect(a.build(BLUE, a.map.ref(16, 22), "starburst")).toBe(true);
+      const totals = a.land.slice();
+      const captures = new Set<number>();
+      for (let i = 0; i < a.rules.seconds * FPS; i++) {
+        a.step();
+        for (const { from, to } of a.changed) {
+          totals[from]--;
+          totals[to]++;
+          captures.add(to);
+        }
+      }
+      expect(captures.size).toBe(8);
+      expect(a.land).toEqual(totals);
+      const onBoard = a.land.map(() => 0);
+      for (let t = 0; t < WIDTH * HEIGHT; t++)
+        if (a.map.isLand(t)) onBoard[a.map.ownerID(t)]++;
+      expect(a.land).toEqual(onBoard);
+      expect(
+        a.cannons.every((g) => g.hp > 0 && a.map.ownerID(g.tile) === g.side),
+      ).toBe(true);
+      expect(a.result).toEqual({ winner: a.leader(), reason: "time" });
+      return a.land;
+    };
+    expect(play()).toEqual(play());
+  });
+  it("scores the leading computer player, including ties for first", () => {
+    const a = new Arena({
+      ...defaultRules,
+      players: 8,
+      seconds: 1,
+      opponent: 0,
+    });
+    expect(a.build(BLUE, a.map.ref(16, 22), "mortar")).toBe(true);
+    a.rounds.push(launch(8, straight, { x: 20.5, y: 22.5 }));
+    a.step();
+    expect(a.leader()).toBe(8);
+    a.rounds.push(launch(5, straight, { x: 21.5, y: 22.5 }));
+    a.step();
+    expect(a.leader()).toBe(0);
+    a.rounds.push(launch(5, straight, { x: 22.5, y: 22.5 }));
+    advance(a, FPS);
+    expect(a.result).toEqual({ winner: 5, reason: "time" });
+    expect(a.count(RED)).toBe(0);
+  });
+});
+
 describe("Match outcomes", () => {
   it("lets the opponent retake ground, reach the territory goal and freeze play", () => {
     const a = new Arena();
@@ -349,7 +428,7 @@ describe("Match outcomes", () => {
     const blue = new Set<number>();
     while (!a.result && a.ticks < 90 * FPS) {
       a.step();
-      for (const t of a.changed) {
+      for (const { tile: t } of a.changed) {
         if (a.map.ownerID(t) === BLUE) blue.add(t);
         else if (blue.has(t)) recaptured = true;
       }

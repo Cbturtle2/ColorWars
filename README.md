@@ -1,6 +1,6 @@
 # ColorWars
 
-ColorWars is a single-player cannon duel on a 3,393-tile island. You command blue. Take 80% of the land or hold the larger share when the clock runs out. A tie is a draw.
+ColorWars is a local territory game for you and one to seven computer opponents on a 3,393-tile island. You command blue. Take 80% of the land or hold the largest share when the clock runs out. A tie is a draw.
 
 ## Play locally
 
@@ -11,11 +11,11 @@ npm run inst
 npm run dev
 ```
 
-Open [localhost:9000](http://localhost:9000). Both sides start with 10 troops and an empty battlefield. You can take your time choosing the first position. Your first deployment starts the clock and activates the opponent. No account, ad network, or multiplayer server is needed.
+Open [localhost:9000](http://localhost:9000). The default match is a duel. Open **Match settings**, choose **2–8 players** (including you), then select **New match**. Larger matches divide the island into equal starting territories. All players start with 10 troops and an empty battlefield. You can take your time choosing the first position. Your first deployment starts the clock and activates the computer opponents. No account, ad network, or multiplayer server is needed.
 
 ## Build and play
 
-Tap a blue tile to choose a weapon, or select a weapon in the toolbar and tap a highlighted site. Keys **1–3** select a weapon, **C** toggles placement and **Esc** cancels. Every weapon fires automatically.
+Select a weapon in the toolbar or with keys **1–3**, then click or tap blue land to deploy it immediately. Cannon starts selected. Your selection stays active until you switch. Every weapon fires automatically.
 
 | Weapon    | Troops | Behavior                                                                                                                           |
 | --------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,9 +24,10 @@ Tap a blue tile to choose a weapon, or select a weapon in the toolbar and tap a 
 | Starburst | 9      | Shoots straight through land without changing its color. The pod bursts into 36 pellets on contact with water or any other weapon. |
 
 - Pellets and Starburst fragments cross friendly land, ricochet off the coast, and vanish when they take their first neutral or enemy tile.
-- Deploy up to six weapons, at least seven tiles apart and clear of flags. The green bar shows health. Weapons remain until an opponent captures the center tile or depletes all 100 health points. Pellet hits on the base deal 8 damage, mortar blasts deal 35 and Starburst impacts deal 40. Friendly weapons can trigger a burst without taking friendly damage. You can rebuild even after losing your last weapon.
-- You can store 20 troops. At the normal recruitment rate, each side gets one troop per second and an extra 0.08 per flag. The trailing side gains 0.04 troops per second for each percentage point of territory it trails by, up to an extra 0.85 per second.
-- Matches last 90 seconds by default. Press **P** or use the pause button to pause or restart. **Match settings** lets you change difficulty, length, recruitment speed and bounce limits. Choose **Practice** for an idle opponent.
+- Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
+- Deploy up to six weapons, at least seven tiles apart. The green bar shows health. Weapons remain until an opponent captures the center tile or depletes all 100 health points. Pellet hits on the base deal 8 damage, mortar blasts deal 35 and Starburst impacts deal 40. Friendly weapons can trigger a burst without taking friendly damage. You can rebuild even after losing your last weapon.
+- You can store 20 troops. At the normal recruitment rate, each player gets one troop per second. Players behind the leader gain 0.04 troops per second for each percentage point they trail by, up to an extra 0.85 per second.
+- Matches last 90 seconds by default. Press **P** or **Esc** to pause, view standings or restart. **Match settings** lets you change difficulty, length, recruitment speed and bounce limits. Choose **Practice** for idle opponents.
 
 ## Development
 

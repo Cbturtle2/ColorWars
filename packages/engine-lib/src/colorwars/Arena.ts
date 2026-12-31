@@ -1,3 +1,4 @@
+import { atan2 } from "../DetMath";
 import { GameMapImpl } from "../game/GameMapImpl";
 import { deriveTerrain } from "../mapgen/DeriveTerrain";
 import { countLandTiles, LAND_BIT } from "../mapgen/TerrainBytes";
@@ -8,10 +9,11 @@ export const WIDTH = 31 * SCALE;
 export const HEIGHT = 15 * SCALE;
 export const BLUE = 1;
 export const RED = 2;
-export type Side = typeof BLUE | typeof RED;
+const sides = [BLUE, RED, 3, 4, 5, 6, 7, 8] as const;
+export type Side = (typeof sides)[number];
 export type Point = { x: number; y: number };
 const middle = Math.floor(WIDTH / 2);
-export const flags = [7, 22, 37].map((y) => y * WIDTH + middle);
+const center = { x: WIDTH / 2, y: HEIGHT / 2 };
 
 // Each row lists inclusive land runs. The shoreline is deliberately stepped:
 // the face you hit determines the outgoing direction, even at a narrow inlet.
@@ -33,7 +35,9 @@ const coast = [
   [[1, 30]],
   [[1, 29]],
 ];
-export function makeIsland() {
+export function makeIsland(players = 2) {
+  if (!Number.isInteger(players) || players < 2 || players > sides.length)
+    throw new RangeError("Expected 2–8 players");
   const terrain = new Uint8Array(WIDTH * HEIGHT);
   for (let y = 0; y < HEIGHT; y++) {
     const row = Math.floor(y / SCALE);
@@ -46,12 +50,33 @@ export function makeIsland() {
   }
   deriveTerrain(terrain, WIDTH, HEIGHT);
   const map = new GameMapImpl(WIDTH, HEIGHT, terrain, countLandTiles(terrain));
+  if (players === 2) {
+    for (let t = 0; t < terrain.length; t++) {
+      if (!map.isLand(t)) continue;
+      const x = map.x(t);
+      if (x !== middle) map.setOwnerID(t, x < middle ? BLUE : RED);
+    }
+    return map;
+  }
+
+  // Sort land around the irregular coast to give each player an equal
+  // territory. Leave any indivisible remainder neutral at the center.
+  const cells = [];
   for (let t = 0; t < terrain.length; t++) {
     if (!map.isLand(t)) continue;
-    // Both teams can contest the flags from the opening volley.
-    const x = map.x(t);
-    if (x < middle) map.setOwnerID(t, BLUE);
-    else if (x > middle) map.setOwnerID(t, RED);
+    const dx = map.x(t) - middle,
+      dy = map.y(t) - Math.floor(HEIGHT / 2);
+    cells.push({ tile: t, radius: dx * dx + dy * dy, angle: atan2(-dy, -dx) });
+  }
+  cells.sort((a, b) => a.radius - b.radius);
+  cells.splice(0, cells.length % players);
+  const share = cells.length / players;
+  cells.sort((a, b) => a.angle - b.angle);
+  const west = cells.findIndex((cell) => cell.angle >= 0);
+  for (let i = 0; i < cells.length; i++) {
+    const index =
+      (i - west + Math.floor(share / 2) + cells.length) % cells.length;
+    map.setOwnerID(cells[i].tile, 1 + Math.floor(index / share));
   }
   return map;
 }
@@ -154,7 +179,13 @@ const DAMAGE = { pellet: 8, mortar: 35, starburst: 40 };
 export const MAX_CANNONS = 6;
 export const CAPACITY = 20;
 export const GOAL = 80;
-export const defaultRules = { seconds: 90, banks: 4, opponent: 2, income: 1 };
+export const defaultRules = {
+  players: 2,
+  seconds: 90,
+  banks: 4,
+  opponent: 2,
+  income: 1,
+};
 export type Rules = typeof defaultRules;
 export type Result = { winner: Side | 0; reason: "time" | "land" };
 export type Impact = Point & {
@@ -165,6 +196,7 @@ export interface Cannon extends Point {
   readonly side: Side;
   readonly kind: Kind;
   readonly tile: number;
+  readonly forward: Point;
   readonly period: number;
   readonly phase: number;
   hp: number;
@@ -189,8 +221,8 @@ export function sweep(gun: Cannon, tick: number): Point {
   const t = ((tick + gun.phase) % gun.period) / gun.period;
   const ramp = 1 - 4 * Math.abs(t - 0.5);
   const k = 0.55 * ramp * (1.5 - 0.5 * ramp * ramp);
-  const sign = gun.side === BLUE ? 1 : -1;
-  return { x: sign * (1 - k * k), y: sign * 2 * k };
+  const { x, y } = gun.forward;
+  return { x: x * (1 - k * k) - y * 2 * k, y: y * (1 - k * k) + x * 2 * k };
 }
 
 // Fan out around all four quadrants. Each ball follows the normal grid rules.
@@ -208,21 +240,28 @@ const spray = Array.from({ length: FRAGMENTS }, (_, i) => {
   ][quadrant];
 });
 
+export interface TileChange {
+  tile: number;
+  from: number;
+  to: Side;
+}
+type Opponent = { side: Side; nextBuild: number; nextKind: Kind; home: Point };
+
 export class Arena {
-  readonly map = makeIsland();
-  readonly land = [0, 0, 0];
-  readonly troops = [0, 10, 10];
+  readonly map: GameMapImpl;
+  readonly players: readonly Side[];
+  readonly land: number[];
+  readonly troops: number[];
   readonly rounds: Round[] = [];
   readonly shells: Shell[] = [];
   readonly pods: Starburst[] = [];
   readonly impacts: Impact[] = [];
   readonly cannons: Cannon[] = [];
   // Only changed cells need repainting, even during a large mortar blast.
-  readonly changed: number[] = [];
+  readonly changed: TileChange[] = [];
   private readonly rng: PseudoRandom;
-  private nextBuild = 0;
-  private readonly builds = [0, 0, 0];
-  private nextKind: Kind = "cannon";
+  private readonly opponents: Opponent[] = [];
+  private readonly builds: number[];
   ticks = 0;
   result: Result | null = null;
 
@@ -231,9 +270,31 @@ export class Arena {
     seed = 934,
   ) {
     this.rng = new PseudoRandom(seed);
-    for (let t = 0; t < WIDTH * HEIGHT; t++)
-      if (this.map.isLand(t)) this.land[this.map.ownerID(t)]++;
-    this.nextBuild = [0, 90, 30, 12][rules.opponent];
+    this.map = makeIsland(rules.players);
+    this.players = sides.slice(0, rules.players);
+    this.land = new Array<number>(rules.players + 1).fill(0);
+    this.troops = [0, ...this.players.map(() => 10)];
+    this.builds = this.land.slice();
+    const sums = this.land.map(() => ({ x: 0, y: 0 }));
+    for (let t = 0; t < WIDTH * HEIGHT; t++) {
+      if (!this.map.isLand(t)) continue;
+      const owner = this.map.ownerID(t);
+      this.land[owner]++;
+      sums[owner].x += this.map.x(t);
+      sums[owner].y += this.map.y(t);
+    }
+    if (rules.opponent)
+      for (const side of this.players.slice(1)) {
+        this.opponents.push({
+          side,
+          nextBuild: [0, 90, 30, 12][rules.opponent] + (side - 2) * 3,
+          nextKind: "cannon",
+          home: {
+            x: Math.round(sums[side].x / this.land[side]),
+            y: Math.round(sums[side].y / this.land[side]),
+          },
+        });
+      }
   }
   get started() {
     return this.builds[BLUE] > 0;
@@ -245,18 +306,28 @@ export class Arena {
     return (100 * this.land[side]) / this.map.numLandTiles();
   }
   income(side: Side) {
-    const posts = flags.filter((t) => this.map.ownerID(t) === side).length;
-    const opponent = side === BLUE ? RED : BLUE;
-    const deficit = Math.max(0, this.percent(opponent) - this.percent(side));
-    return (
-      (1 + 0.08 * posts + Math.min(0.85, deficit * 0.04)) * this.rules.income
-    );
+    let top = 0;
+    for (const id of this.players) top = Math.max(top, this.land[id]);
+    const deficit = (100 * (top - this.land[side])) / this.map.numLandTiles();
+    return (1 + Math.min(0.85, deficit * 0.04)) * this.rules.income;
+  }
+  leader(): Side | 0 {
+    let best = 0,
+      leader: Side | 0 = 0;
+    for (const side of this.players) {
+      if (this.land[side] > best) {
+        best = this.land[side];
+        leader = side;
+      } else if (this.land[side] === best) leader = 0;
+    }
+    return leader;
   }
   count(side: Side) {
     return this.cannons.filter((g) => g.side === side).length;
   }
   placementError(side: Side, tile: number) {
     if (
+      !this.players.includes(side) ||
       !this.map.isValidRef(tile) ||
       !this.map.isLand(tile) ||
       this.map.ownerID(tile) !== side
@@ -264,14 +335,6 @@ export class Arena {
       return "ownLand";
     const col = this.map.x(tile),
       row = this.map.y(tile);
-    if (
-      flags.some(
-        (t) =>
-          Math.abs(this.map.x(t) - col) <= 3 &&
-          Math.abs(this.map.y(t) - row) <= 3,
-      )
-    )
-      return "flagTile";
     const x = col + 0.5,
       y = row + 0.5;
     if (
@@ -282,12 +345,17 @@ export class Arena {
       return "tooClose";
     return null;
   }
+  weaponError(side: Side, kind: Kind) {
+    if (this.count(side) >= MAX_CANNONS) return "limit";
+    if (this.troops[side] < weapons[kind].cost) return "low";
+    return null;
+  }
   build(side: Side, tile: number, kind: Kind) {
     if (
       this.result ||
+      !this.players.includes(side) ||
       (!this.started && side !== BLUE) ||
-      this.count(side) >= MAX_CANNONS ||
-      this.troops[side] < weapons[kind].cost ||
+      this.weaponError(side, kind) ||
       this.placementError(side, tile)
     )
       return false;
@@ -299,8 +367,9 @@ export class Arena {
       tile,
       side,
       kind,
+      forward: this.forward(side, tile),
       period: 219 + ((id * 31) % 56),
-      phase: 53 + id * 73 + (side === BLUE ? 0 : 17),
+      phase: 53 + id * 73 + (side - 1) * 17,
       lastShot: -FPS,
       nextVolley: this.ticks + 6,
       hp: MAX_HP,
@@ -308,54 +377,75 @@ export class Arena {
     });
     return true;
   }
-  private deployOpponent() {
-    const level = this.rules.opponent;
-    if (!level || this.ticks < this.nextBuild) return;
-    this.nextBuild = this.ticks + 12;
-    const count = this.count(RED);
-    if (count >= MAX_CANNONS) return;
-    const kind = count === 0 ? "cannon" : this.nextKind;
-    if (this.troops[RED] < weapons[kind].cost) return;
-    const row = this.rng.randElement([8, 22, 36]) + this.rng.nextInt(-3, 4);
-    const col = WIDTH - this.rng.nextInt(13, kind === "mortar" ? 28 : 36);
+  private deployOpponent(bot: Opponent) {
+    const { side, home } = bot;
+    if (this.ticks < bot.nextBuild) return;
+    bot.nextBuild = this.ticks + 12;
+    const count = this.count(side);
+    if (count >= MAX_CANNONS || this.land[side] === 0) return;
+    const kind = count === 0 ? "cannon" : bot.nextKind;
+    if (this.troops[side] < weapons[kind].cost) return;
+    const duel = this.players.length === 2;
+    const row = duel
+      ? this.rng.randElement([8, 22, 36]) + this.rng.nextInt(-3, 4)
+      : home.y + this.rng.nextInt(-10, 11);
+    const col = duel
+      ? WIDTH - this.rng.nextInt(13, kind === "mortar" ? 28 : 36)
+      : home.x + this.rng.nextInt(-14, 15);
     let best = -1,
       score = Infinity;
     for (let t = 0; t < WIDTH * HEIGHT; t++) {
-      if (this.placementError(RED, t)) continue;
-      const x = this.map.x(t),
-        y = this.map.y(t);
-      const distance = Math.abs(x - col) + Math.abs(y - row) * 2;
-      if (distance < score) {
-        score = distance;
-        best = t;
-      }
+      const distance =
+        Math.abs(this.map.x(t) - col) + Math.abs(this.map.y(t) - row) * 2;
+      if (distance >= score || this.placementError(side, t)) continue;
+      score = distance;
+      best = t;
     }
-    if (best < 0 || !this.build(RED, best, kind)) return;
-    // Alternate steady pressure with a heavy weapon.
-    this.nextKind =
+    if (best < 0 || !this.build(side, best, kind)) return;
+    bot.nextKind =
       kind === "cannon"
         ? this.rng.chance(2)
           ? "starburst"
           : "mortar"
         : "cannon";
-    this.nextBuild = this.ticks + [0, 9, 6, 3][level] * FPS;
+    bot.nextBuild = this.ticks + [0, 9, 6, 3][this.rules.opponent] * FPS;
+  }
+  // In the free-for-all, sweep across the island from the actual build
+  // site. A weapon built right on the center faces away from its home.
+  forward(side: Side, tile: number): Point {
+    if (this.players.length === 2) return { x: side === BLUE ? 1 : -1, y: 0 };
+    let x = center.x - (this.map.x(tile) + 0.5),
+      y = center.y - (this.map.y(tile) + 0.5);
+    if (x === 0 && y === 0) {
+      const home = this.opponents.find((bot) => bot.side === side)?.home;
+      x = home ? middle - home.x : 1;
+      y = home ? Math.floor(center.y) - home.y : 0;
+    }
+    const len = Math.sqrt(x * x + y * y);
+    return { x: x / len, y: y / len };
   }
   // A mortar holds a fixed patch down its lane. On a short headland, bring
   // the landing point back to the last reachable piece of land.
   mortarTarget(side: Side, tile: number): Point {
-    const sign = side === BLUE ? 1 : -1;
-    const row = this.map.y(tile),
-      col = this.map.x(tile);
-    const reach = Math.max(THROW, sign * (middle - col));
+    const dir = this.forward(side, tile);
+    const col = this.map.x(tile),
+      startRow = this.map.y(tile);
+    const distance =
+      (middle - col) * dir.x + (Math.floor(center.y) - startRow) * dir.y;
+    const reach =
+      this.players.length === 2
+        ? Math.max(THROW, distance)
+        : Math.round(distance + 10);
     for (let d = reach; d > 0; d--) {
-      const x = col + sign * d;
+      const x = col + Math.round(dir.x * d),
+        row = startRow + Math.round(dir.y * d);
       if (
         this.map.isValidCoord(x, row) &&
         this.map.isLand(this.map.ref(x, row))
       )
         return { x: x + 0.5, y: row + 0.5 };
     }
-    return { x: col + 0.5, y: row + 0.5 };
+    return { x: col + 0.5, y: startRow + 0.5 };
   }
   private fire(gun: Cannon) {
     const { kind, side } = gun;
@@ -368,12 +458,18 @@ export class Arena {
     if (kind === "starburst") {
       // Sweep a band on the far side. Once fired a pod travels in a
       // straight line, independent of later changes to the front.
-      const sign = side === BLUE ? 1 : -1;
-      const far = side === BLUE ? WIDTH - 14 : 14;
-      const dir = {
-        x: sign * Math.max(24, sign * (far - gun.x)),
-        y: HEIGHT / 2 + 12 * sweep(gun, this.ticks).y - gun.y,
-      };
+      const { x, y } = gun.forward;
+      const arc = sweep(gun, this.ticks);
+      const across = x * arc.y - y * arc.x;
+      const dir =
+        this.players.length === 2
+          ? {
+              x:
+                x *
+                Math.max(24, x * ((side === BLUE ? WIDTH - 14 : 14) - gun.x)),
+              y: HEIGHT / 2 + 12 * arc.y - gun.y,
+            }
+          : { x: x - 0.24 * y * across, y: y + 0.24 * x * across };
       this.pods.push({ ...launch(side, dir, gun), source: gun });
       return;
     }
@@ -414,7 +510,7 @@ export class Arena {
     this.land[old]--;
     this.land[side]++;
     this.map.setOwnerID(tile, side);
-    this.changed.push(tile);
+    this.changed.push({ tile, from: old, to: side });
     const index = this.cannons.findIndex((g) => g.tile === tile);
     if (index !== -1) this.destroy(index);
   }
@@ -485,12 +581,12 @@ export class Arena {
     this.changed.length = 0;
     if (!this.started || this.result) return;
     this.ticks++;
-    for (const side of [BLUE, RED] as const)
+    for (const side of this.players)
       this.troops[side] = Math.min(
         CAPACITY,
         this.troops[side] + this.income(side) / FPS,
       );
-    this.deployOpponent();
+    for (const bot of this.opponents) this.deployOpponent(bot);
     for (const gun of this.cannons)
       if (this.ticks >= gun.nextVolley) this.fire(gun);
     // Compact in place so a dense stream keeps its launch order.
@@ -516,9 +612,7 @@ export class Arena {
       if (this.shells[i].lands > this.ticks) i++;
       else this.landShell(this.shells.splice(i, 1)[0]);
     }
-    const blue = this.land[BLUE],
-      red = this.land[RED];
-    const winner = blue === red ? 0 : blue > red ? BLUE : RED;
+    const winner = this.leader();
     if (winner && this.percent(winner) >= GOAL)
       this.result = { winner, reason: "land" };
     else if (this.secondsLeft <= 0) this.result = { winner, reason: "time" };
