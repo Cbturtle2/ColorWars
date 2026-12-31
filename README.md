@@ -11,24 +11,18 @@ npm run inst
 npm run dev
 ```
 
-Open [localhost:9000](http://localhost:9000). The game runs in your browser. The first shot starts the clock. No account, ad network, or multiplayer server is needed.
+Open [localhost:9000](http://localhost:9000). A match starts automatically. Each team starts with one cannon that sweeps back and forth and fires on its own. No account, ad network, or multiplayer server is needed.
 
-The opening aim is a bank shot. Press **Space** to see it bounce off the northern shore and take a sand tile. For a quiet test, open **Match settings**, choose **Practice**, and start a new match. The settings also control difficulty, match length, recruitment speed, and the maximum number of bounces for both sides.
+## Build and play
 
-## Rules
+Click or tap a blue tile and choose **Build cannon**. You can also select **Build cannon** in the toolbar or press **C** to highlight every available site, then pick one. Press **Esc** to cancel. Each new cannon starts sweeping and firing independently.
 
-- Rounds cross friendly land. The first neutral or opposing tile they touch changes color and consumes the round.
-- At the coast, rounds reflect off the face they hit. The dotted path shows the projected route. Gold dots mark rebounds. An × marks a shot that would exhaust its bounce allowance. Captures in flight can change the route of a later round.
-- A cannon whose tile is captured moves to friendly ground. The attacker keeps the captured tile.
-- You start with 12 troops and can store 20. Each projectile costs one troop. At normal speed each side recruits 0.45 troops per second, plus 0.02 for each percentage point of land and 0.35 per flag.
-- **Single** fires one round. **Burst** sends three down the same line, and **Spread** fires five in a fan.
-
-| Action                | Control                                                                   |
-| --------------------- | ------------------------------------------------------------------------- |
-| Aim                   | Move the pointer or use the arrow keys. Hold Shift for fine adjustment.   |
-| Shoot                 | Click, hold, press Space, or use Fire. On touchscreens, drag and release. |
-| Change firing pattern | Select a button or press 1, 2, or 3.                                      |
-| Pause or restart      | Press P or use the pause button.                                          |
+- Each cannon costs 8 troops. You can field up to 6, including your starter. Place their centers at least 3 tiles apart and leave one tile clear around flags.
+- You start with 12 troops and can store 20. At normal speed each side recruits 0.45 troops per second, plus 0.02 for each percentage point of land and 0.35 per flag. Firing is free.
+- Rounds cross friendly land and ricochet off the coast. The first sand or opposing tile a round touches changes color and consumes the round.
+- Capturing a cannon’s tile removes that cannon. The last cannon on a team retreats to friendly ground.
+- Choose **Single**, **Burst** or **Spread** with the buttons or keys **1–3**. All your cannons use that pattern for their next volley. Single fires steadily, Burst fires three in quick succession, and Spread sends five out in a fan with a longer reload.
+- Press **P** or use the pause button to pause or restart. **Match settings** lets you change difficulty, match length, recruitment speed and bounce limits. Choose **Practice** to play against an idle opponent.
 
 ## Development
 

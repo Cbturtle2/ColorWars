@@ -17,7 +17,7 @@
     "start:server": "tsx src/server/Server.ts",
     "start:server-dev": "cross-env GAME_ENV=dev TURNSTILE_SITE_KEY=1x00000000000000000000AA API_KEY=WARNING_DEV_API_KEY_DO_NOT_USE_IN_PRODUCTION ADMIN_BOT_API_KEY=WARNING_DEV_ADMIN_BOT_KEY_DO_NOT_USE_IN_PRODUCTION DOMAIN=localhost GIT_COMMIT=DEV tsx src/server/Server.ts",
     "dev": "vite",
-    "test:colorwars": "vitest run --project node tests/ColorWars.test.ts",
+    "test:colorwars": "vitest run --project node --project client tests/ColorWars.test.ts tests/client/ColorWarsBoard.test.ts",
     "replay:api": "tsx scripts/replay/stub-game-api.mts records 8787",
     "replay:demo": "tsx scripts/replay/record-demo.mts",
     "tunnel": "npm run build-prod && npm run start:server",

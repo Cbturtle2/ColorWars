@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#101f38" />
     <meta
       name="description"
-      content="Aim a cannon, bank shots off the coast and capture an island one tile at a time."
+      content="Build automatic cannons, bank shots off the coast and capture an island one tile at a time."
     />
     <meta
       http-equiv="Content-Security-Policy"
@@ -61,6 +61,9 @@
       </header>
       <section id="sea">
         <canvas id="board" tabindex="0" data-name="arena"></canvas>
+        <button id="site" hidden>
+          <span data-cw="build"></span><small id="price"></small>
+        </button>
         <div id="hint" role="status"></div>
       </section>
       <section id="controls">
@@ -122,12 +125,13 @@
           </div>
         </div>
         <div id="modes" role="group" data-name="pattern"></div>
-        <button id="fire">
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="7.8" />
-            <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />
-            <circle cx="12" cy="12" r="1.15" fill="currentColor" /></svg
-          ><span data-cw="fire"></span><kbd>Space</kbd>
+        <button id="build" aria-pressed="false" aria-keyshortcuts="C">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m3 18 10-10 3 3L6 21H3zM9 6l4-4 9 9-4 4z" />
+          </svg>
+          <span
+            ><strong id="buildTitle"></strong><small id="buildInfo"></small
+          ></span>
         </button>
       </section>
       <footer>
@@ -149,7 +153,7 @@
       <div id="instructions" hidden>
         <p data-cw="win"></p>
         <p data-cw="bank"></p>
-        <p data-cw="recruit"></p>
+        <p id="recruit"></p>
         <p data-cw="keys"></p>
       </div>
       <div id="rules" hidden>

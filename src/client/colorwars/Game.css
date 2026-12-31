@@ -224,7 +224,7 @@ canvas {
   width: 100%;
   height: 100%;
   display: block;
-  cursor: crosshair;
+  cursor: pointer;
   touch-action: none;
 }
 canvas:focus-visible {
@@ -244,6 +244,14 @@ canvas:focus-visible {
   font-size: 13px;
   pointer-events: none;
   white-space: nowrap;
+}
+@media (max-width: 360px) {
+  #build svg {
+    display: none;
+  }
+  #controls .helmet {
+    display: none;
+  }
 }
 #hint:empty {
   display: none;
@@ -343,10 +351,6 @@ canvas:focus-visible {
 .choice[aria-pressed="true"] .text > span {
   color: #ffe06d;
 }
-.choice.low {
-  filter: saturate(0.38);
-  color: #b7cce2;
-}
 kbd {
   font-weight: 800;
   line-height: 1.2;
@@ -427,7 +431,7 @@ kbd {
   left: 21px;
   top: 26px;
 }
-#fire,
+#build,
 .action#primary {
   color: #302208;
   box-shadow:
@@ -439,14 +443,15 @@ kbd {
   font-size: 20px;
   font-weight: 900;
 }
-#fire {
-  min-width: 167px;
+#build {
+  min-width: 186px;
   height: 61px;
-  text-transform: uppercase;
-  touch-action: none;
+  font-size: 17px;
+  padding: 0 12px;
+  white-space: nowrap;
 }
-#fire:active,
-#fire.pressed,
+#build:active,
+#build[aria-pressed="true"],
 .action#primary:active {
   translate: 0 3px;
   box-shadow:
@@ -454,14 +459,29 @@ kbd {
     0 5px #081932,
     inset 0 3px #fff1a2;
 }
-#fire kbd {
-  color: #35290d;
-  background: #ffec8963;
-  border-color: #54390763;
-  font-size: 11px;
-  text-transform: none;
+#build > span {
+  display: grid;
+  gap: 1px;
+  line-height: 1.15;
 }
-#fire[aria-disabled="true"] {
+#buildInfo {
+  font-size: 12px;
+  font-weight: 700;
+}
+#site {
+  position: absolute;
+  padding: 0 14px;
+  height: 44px;
+  white-space: nowrap;
+  background: linear-gradient(#244367, #122644);
+  border: 2px solid var(--gold);
+  font-size: 15px;
+  z-index: 1;
+}
+#site small {
+  color: var(--gold);
+}
+#build[aria-disabled="true"] {
   filter: saturate(0.45);
   opacity: 0.82;
 }
@@ -563,11 +583,13 @@ select {
   #modes {
     gap: 7px;
   }
-  #fire {
-    min-width: 112px;
+  #build {
+    min-width: 150px;
+    font-size: 15px;
+    padding: 0 8px;
   }
-  #fire kbd {
-    display: none;
+  #build svg {
+    width: 18px;
   }
   h1 {
     font-size: 25px;
@@ -679,15 +701,20 @@ select {
   .stock-line strong {
     font-size: 21px;
   }
-  #fire {
-    height: 38px;
+  #build {
+    min-width: 0;
+    height: 41px;
     font-size: 16px;
     border-radius: 10px;
   }
-  #fire svg {
-    width: 18px;
+  #buildInfo {
+    font-size: 11px;
   }
   #hint {
+    width: max-content;
+    max-width: 96%;
+    text-align: center;
+    white-space: normal;
     font-size: 11px;
     bottom: 3px;
     padding: 4px 12px;
@@ -780,13 +807,16 @@ select {
   kbd {
     display: none;
   }
-  #fire {
+  #build {
     height: 37px;
     min-width: 84px;
     font-size: 14px;
   }
-  #fire svg {
-    width: 17px;
+  #build svg {
+    display: none;
+  }
+  #buildInfo {
+    font-size: 10px;
   }
   #hint {
     font-size: 10px;

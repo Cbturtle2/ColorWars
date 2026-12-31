@@ -77,7 +77,8 @@ export function launch(
   const length = Math.sqrt(
     direction.x * direction.x + direction.y * direction.y,
   );
-  if (!Number.isFinite(length) || length === 0) throw new Error("Invalid aim");
+  if (!Number.isFinite(length) || length === 0)
+    throw new Error("Invalid direction");
   return {
     side,
     x,
@@ -95,7 +96,6 @@ const EPS = 1e-9;
 
 // Walk grid faces in distance order. Track the occupied cell independently of
 // position so that a reflection exactly on a grid line can't enter the sea.
-// Both the aiming preview and real, moving rounds use this traversal.
 // null = still flying, EXPIRED = lost at sea, otherwise exactly one land tile.
 export function travel(
   map: GameMapImpl,
@@ -143,23 +143,31 @@ export function travel(
   return null;
 }
 
-export function preview(
-  map: GameMapImpl,
-  side: Side,
-  direction: Point,
-  banks: number,
-  origin = bases[side],
-) {
-  const shot = launch(side, direction, origin);
-  const path = [origin];
-  const target = travel(map, shot, Infinity, banks, (p) => path.push(p));
-  path.push({ x: shot.x, y: shot.y });
-  return { path, target: target ?? EXPIRED };
-}
-
 export const modes = ["single", "burst", "spread"] as const;
 export type Mode = (typeof modes)[number];
-export const costs = { single: 1, burst: 3, spread: 5 };
+export const roundsPerVolley = { single: 1, burst: 3, spread: 5 };
+export const BUILD_COST = 8;
+export const MAX_CANNONS = 6;
+const SINGLE_INTERVAL = 41;
+const BURST_INTERVAL = 7;
+export interface Cannon extends Point {
+  readonly side: Side;
+  readonly period: number;
+  readonly phase: number;
+  nextVolley: number;
+  burstLeft: number;
+  lastShot: number;
+}
+
+// Smoothly reverse at each end of the sweep. The half-angle formula avoids
+// platform-dependent trigonometry. Rendering and shooting share this vector.
+export function sweep(gun: Cannon, tick: number): Point {
+  const t = ((tick + gun.phase) % gun.period) / gun.period;
+  const ramp = 1 - 4 * Math.abs(t - 0.5);
+  const k = 0.62 * ramp * (1.5 - 0.5 * ramp * ramp);
+  const sign = gun.side === BLUE ? 1 : -1;
+  return { x: sign * (1 - k * k), y: sign * 2 * k };
+}
 export const CAPACITY = 20;
 export const GOAL = 60;
 export const FPS = 60;
@@ -172,20 +180,20 @@ export class Arena {
   readonly map = makeIsland();
   readonly land = [0, 0, 0];
   readonly troops = [0, 12, 12];
-  readonly cooldown = [0, 0, 0];
   readonly rounds: Round[] = [];
   readonly impacts: Impact[] = [];
-  readonly cannons = { ...bases };
-  readonly aim = [bases[BLUE], { x: 7, y: -12 }, { x: -8, y: 2.5 }];
+  readonly cannons: Cannon[] = [];
+  mode: Mode = "single";
   private readonly rng = new PseudoRandom(934);
-  private readonly pending: { side: Side; dir: Point; at: number }[] = [];
-  private nextBotShot = 60;
-  private recentTargets: number[] = [];
+  private nextBuild: number;
+  private serial = 0;
   ticks = 0;
-  started = false;
   result: Result | null = null;
 
   constructor(readonly rules: Rules = { ...defaultRules }) {
+    this.addCannon(BLUE, bases[BLUE]);
+    this.addCannon(RED, bases[RED]);
+    this.nextBuild = [0, 16, 9, 4][rules.opponent] * FPS;
     for (let t = 0; t < WIDTH * HEIGHT; t++) {
       if (this.map.isLand(t)) this.land[this.map.ownerID(t)]++;
     }
@@ -203,83 +211,118 @@ export class Arena {
   get secondsLeft() {
     return this.rules.seconds - Math.floor(this.ticks / FPS);
   }
-  guide(side: Side, dir: Point) {
-    return preview(this.map, side, dir, this.rules.banks, this.cannons[side]);
+  private addCannon(side: Side, pos: Point) {
+    const id = this.serial++;
+    this.cannons.push({
+      x: pos.x,
+      y: pos.y,
+      side,
+      period: 283 + ((id * 29) % 71),
+      phase: id * 111 + 28,
+      lastShot: -FPS,
+      burstLeft: 0,
+      nextVolley: this.ticks + 15 + ((id * 7) % 19),
+    });
   }
-  directions(dir: Point, mode: Mode) {
-    if (mode !== "spread") return [dir];
-    // Rotate the central direction by the slope of each lane, then normalize in launch.
-    return [-0.28, -0.14, 0, 0.14, 0.28].map((k) => ({
-      x: dir.x - dir.y * k,
-      y: dir.y + dir.x * k,
-    }));
+  count(side: Side) {
+    return this.cannons.filter((g) => g.side === side).length;
   }
-  fire(side: Side, mode: Mode, dir: Point): boolean {
-    const cost = costs[mode];
+  // The UI uses this same predicate for the placement overlay. Always
+  // recheck on purchase as the front may have moved since the last frame.
+  placementError(side: Side, tile: number) {
+    if (
+      !this.map.isValidRef(tile) ||
+      this.map.ownerID(tile) !== side ||
+      !this.map.isLand(tile)
+    )
+      return "ownLand";
+    const col = this.map.x(tile),
+      row = this.map.y(tile);
+    // Keep the flagpole and the tiles directly around it visible.
+    if (
+      flags.some(
+        (t) =>
+          Math.abs(this.map.x(t) - col) <= 1 &&
+          Math.abs(this.map.y(t) - row) <= 1,
+      )
+    )
+      return "flagTile";
+    const x = col + 0.5,
+      y = row + 0.5;
+    if (
+      this.cannons.some(
+        (g) => (x - g.x) * (x - g.x) + (y - g.y) * (y - g.y) < 9,
+      )
+    )
+      return "tooClose";
+    return null;
+  }
+  build(side: Side, tile: number) {
     if (
       this.result ||
-      this.cooldown[side] > 0 ||
-      this.troops[side] < cost ||
-      !(dir.x || dir.y) ||
-      !Number.isFinite(dir.x * dir.x + dir.y * dir.y)
+      this.count(side) >= MAX_CANNONS ||
+      this.troops[side] < BUILD_COST ||
+      this.placementError(side, tile)
     )
       return false;
-    this.started = true;
-    this.aim[side] = { ...dir };
-    this.troops[side] -= cost;
-    this.cooldown[side] = mode === "single" ? 12 : mode === "burst" ? 35 : 47;
-    for (const vector of this.directions(dir, mode))
-      this.rounds.push(launch(side, vector, this.cannons[side]));
-    if (mode === "burst") {
-      for (const delay of [10, 20])
-        this.pending.push({ side, dir: { ...dir }, at: this.ticks + delay });
-    }
+    this.troops[side] -= BUILD_COST;
+    this.addCannon(side, {
+      x: this.map.x(tile) + 0.5,
+      y: this.map.y(tile) + 0.5,
+    });
     return true;
   }
-  private bot() {
-    // Sample real trajectories, including bank shots. Favor flags, then
-    // stealing a colored cell over claiming a neutral one.
-    const level = this.rules.opponent;
-    if (!level || this.ticks < this.nextBotShot) return;
-    let best = -Infinity;
-    let choice = { x: -1, y: 0 };
-    let chosen = EXPIRED;
-    for (let i = 0; i < level * 4; i++) {
-      const dir = { x: -1, y: this.rng.nextFloat(-1.6, 1.6) };
-      const { target } = this.guide(RED, dir);
-      if (target === EXPIRED) continue;
-      // Avoid spending every troop retaking a single contested flag.
-      const pressure = this.recentTargets.filter((t) => t === target).length;
-      const score =
-        this.rng.next() -
-        pressure +
-        (flags.includes(target) ? 0.6 : 0) +
-        (this.map.ownerID(target) === BLUE ? 0.45 : 0);
-      if (score > best) {
-        best = score;
-        choice = dir;
-        chosen = target;
-      }
+  private autoFire(gun: Cannon) {
+    const followUp = gun.burstLeft > 0;
+    if (
+      followUp
+        ? this.ticks - gun.lastShot < BURST_INTERVAL
+        : this.ticks < gun.nextVolley
+    )
+      return;
+    // Finish a committed burst even if the player changes the next pattern.
+    const pattern = followUp
+      ? "single"
+      : gun.side === BLUE
+        ? this.mode
+        : modes[this.rng.nextInt(0, modes.length)];
+    if (followUp) gun.burstLeft--;
+    else {
+      gun.nextVolley = this.ticks + SINGLE_INTERVAL * roundsPerVolley[pattern];
+      if (pattern === "burst") gun.burstLeft = 2;
     }
-    const mode =
-      this.troops[RED] >= 5 && this.rng.chance(4) ? "spread" : "single";
-    const fired = this.fire(RED, mode, choice);
-    if (fired) {
-      this.recentTargets.push(chosen);
-      if (this.recentTargets.length > 8) this.recentTargets.shift();
+    const dir = sweep(gun, this.ticks);
+    gun.lastShot = this.ticks;
+    for (const k of pattern === "spread"
+      ? [-0.28, -0.14, 0, 0.14, 0.28]
+      : [0]) {
+      this.rounds.push(
+        launch(gun.side, { x: dir.x - dir.y * k, y: dir.y + dir.x * k }, gun),
+      );
     }
-    this.nextBotShot =
-      this.ticks +
-      (fired ? (mode === "spread" ? 80 : 0) + [0, 100, 56, 28][level] : 8);
   }
-  // A straight rush down one row should not win a land-control game.
-  // Redeploy the displaced cannon in a compact, friendly part of its home
-  // half. Favor space for the crew and a clear stretch of land to fire over.
-  private regroup(side: Side) {
-    const old = this.cannons[side];
+  private expandOpponent() {
+    const level = this.rules.opponent;
+    if (!level || this.ticks < this.nextBuild) return;
+    this.nextBuild = this.ticks + FPS;
+    if (this.count(RED) >= MAX_CANNONS || this.troops[RED] < BUILD_COST) return;
+    const free: number[] = [];
+    for (let t = 0; t < WIDTH * HEIGHT; t++)
+      if (!this.placementError(RED, t)) free.push(t);
+    if (free.length && this.build(RED, this.rng.randElement(free))) {
+      this.nextBuild = this.ticks + [0, 22, 12, 7][level] * FPS;
+    }
+  }
+  // Capturing an emplacement removes it. The last gun retreats so a team
+  // can keep contesting territory until the score or timer ends the match.
+  private regroup(old: Cannon) {
+    const side = old.side;
+    this.cannons.splice(this.cannons.indexOf(old), 1);
+    if (this.count(side) > 0) return;
     let best = -Infinity;
+    let next: Point | null = null;
     for (let t = 0; t < WIDTH * HEIGHT; t++) {
-      if (this.map.ownerID(t) !== side || flags.includes(t)) continue;
+      if (this.placementError(side, t)) continue;
       const x = this.map.x(t),
         y = this.map.y(t);
       const home = Math.abs(x + 0.5 - bases[side].x);
@@ -294,10 +337,11 @@ export class Arena {
             score -= 2;
         }
       if (score > best) {
-        this.cannons[side] = { x: x + 0.5, y: y + 0.5 };
+        next = { x: x + 0.5, y: y + 0.5 };
         best = score;
       }
     }
+    if (next) this.addCannon(side, next);
   }
   private claim(side: Side, tile: number) {
     const old = this.map.ownerID(tile);
@@ -305,27 +349,29 @@ export class Arena {
     this.land[side]++;
     this.map.setOwnerID(tile, side);
     const enemy = side === BLUE ? RED : BLUE;
-    const base = this.cannons[enemy];
+    const base = this.cannons.find(
+      (gun) =>
+        gun.side === enemy &&
+        tile === this.map.ref(Math.floor(gun.x), Math.floor(gun.y)),
+    );
+    if (base) this.regroup(base);
     if (this.percent(side) >= GOAL)
       this.result = { winner: side, reason: "land" };
-    else if (tile === this.map.ref(Math.floor(base.x), Math.floor(base.y)))
-      this.regroup(enemy);
   }
   step() {
     this.impacts.length = 0;
-    if (!this.started || this.result) return;
+    if (this.result) return;
     this.ticks++;
     for (const side of [BLUE, RED] as const) {
-      this.cooldown[side] = Math.max(0, this.cooldown[side] - 1);
       this.troops[side] = Math.min(
         CAPACITY,
         this.troops[side] + this.income(side) / FPS,
       );
     }
-    this.bot();
-    while (this.pending.length && this.pending[0].at <= this.ticks) {
-      const { side, dir } = this.pending.shift()!;
-      this.rounds.push(launch(side, dir, this.cannons[side]));
+    this.expandOpponent();
+    for (const gun of this.cannons) {
+      if (gun.side === RED && !this.rules.opponent) continue;
+      this.autoFire(gun);
     }
     // Older rounds resolve first. Later rounds see the live ownership,
     // including any changes made earlier during this same tick.

@@ -1,14 +1,13 @@
 import {
   Arena,
   BLUE,
-  EXPIRED,
+  type Cannon,
   flags,
   HEIGHT,
   type Impact,
-  type Mode,
+  sweep,
   type Point,
   RED,
-  type Side,
   WIDTH,
 } from "@openfront/engine-lib/colorwars/Arena";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
@@ -20,7 +19,6 @@ const shades = [
   ["#3b9ef3", "#3eabfc", "#38a5ff", "#41afff", "#3599f3"],
   ["#fa6364", "#ff746a", "#ff6865", "#ff726b", "#f65c61"],
 ];
-const sides = [BLUE, RED] as const;
 
 export class Board {
   private readonly cache = document.createElement("canvas");
@@ -37,7 +35,10 @@ export class Board {
   private readonly water = new PseudoRandom(111).shuffleArray(
     Array.from({ length: 850 }, (_, i) => i),
   );
-  private kick = [0, 0, 0];
+  private drawnGuns = 0;
+  placing = false;
+  hoverTile = -1;
+  selectedTile = -1;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -70,13 +71,18 @@ export class Board {
       y: Math.floor(t / WIDTH) + 0.5,
     });
   }
-  aim(clientX: number, clientY: number): Point | null {
+  tileAt(clientX: number, clientY: number) {
     const box = this.canvas.getBoundingClientRect();
-    const p = this.screen(this.game.cannons[BLUE]);
-    const x = (clientX - box.left - this.ox) / this.size - p.x;
-    const y = (clientY - box.top - this.oy) / this.size - p.y;
-    if (x * x + y * y < 0.35) return null;
-    return this.tall ? { x: -y, y: x } : { x, y };
+    const x = Math.floor((clientX - box.left - this.ox) / this.size);
+    const y = Math.floor((clientY - box.top - this.oy) / this.size);
+    const col = this.tall ? WIDTH - 1 - y : x;
+    const row = this.tall ? x : y;
+    const map = this.game.map;
+    return map.isValidCoord(col, row) ? map.ref(col, row) : -1;
+  }
+  anchor(tile: number) {
+    const p = this.cell(tile);
+    return { x: this.ox + p.x * this.size, y: this.oy + p.y * this.size };
   }
 
   private terrain() {
@@ -228,24 +234,25 @@ export class Board {
       if (
         flags.includes(t) ||
         edge === 15 ||
-        sides.some((side) => {
-          const base = this.game.cannons[side];
+        this.game.cannons.some((base) => {
           return (
-            Math.abs(row + 0.5 - base.y) <= 2 &&
-            Math.abs(col + 0.5 - base.x) <= 3
+            Math.abs(row + 0.5 - base.y) <= 1 &&
+            Math.abs(col + 0.5 - base.x) <= 1
           );
         })
       )
         continue;
-      if (rng.chance(map.isShoreline(t) ? 5 : 13)) {
-        const size = rng.nextFloat(0.62, 1.03);
+      const scenery = new PseudoRandom(942 + t);
+      if (scenery.chance(map.isShoreline(t) ? 5 : 13)) {
+        const size = scenery.nextFloat(0.62, 1.03);
         pine(c, x - 0.14, y + 0.19, size, edge < 10);
-        if (rng.chance(2)) pine(c, x + 0.22, y + 0.29, size * 0.73);
-      } else if (rng.chance(12)) {
+        if (scenery.chance(2)) pine(c, x + 0.22, y + 0.29, size * 0.73);
+      } else if (scenery.chance(12)) {
         rock(c, x + 0.06, y + 0.14, 0.5);
         rock(c, x - 0.21, y + 0.25, 0.28);
       }
     }
+    this.drawnGuns = this.game.cannons.length;
     this.dirty = false;
   }
 
@@ -254,89 +261,66 @@ export class Board {
       this.fx.push({ ...hit, time: now });
       if (hit.tile !== null) this.dirty = true;
     }
-    for (const shot of this.game.rounds) {
-      const base = this.game.cannons[shot.side];
-      if (Math.hypot(shot.x - base.x, shot.y - base.y) < 0.5)
-        this.kick[shot.side] = now;
-    }
   }
 
-  private guide(mode: Mode, time: number) {
-    const c = this.c,
-      game = this.game;
-    for (const dir of game.directions(game.aim[BLUE], mode)) {
-      const trace = game.guide(BLUE, dir);
-      const line = trace.path.map((p) => this.screen(p));
-      const miss = trace.target === EXPIRED;
-      const target = miss ? line[line.length - 1] : this.cell(trace.target);
-      const color = miss ? "#ffc38d" : "#ffffff";
-      c.save();
-      c.lineCap = "round";
-      c.lineJoin = "round";
-      c.beginPath();
-      // Start the dotted line at the muzzle, except for a near target.
-      const start = line[0],
-        dx = line[1].x - start.x,
-        dy = line[1].y - start.y;
-      const offset = Math.min(0.94, 1.94 / Math.max(0.01, Math.hypot(dx, dy)));
-      c.moveTo(start.x + dx * offset, start.y + dy * offset);
-      for (const p of line.slice(1)) c.lineTo(p.x, p.y);
-      c.lineWidth = 0.135;
-      c.strokeStyle = "#0d255460";
-      c.stroke();
-      c.setLineDash([0.128, 0.245]);
-      c.lineDashOffset = -time * 0.68;
-      c.lineWidth = 0.082;
-      c.strokeStyle = color;
-      c.stroke();
-      c.setLineDash([]);
-      for (const p of line.slice(1, -1)) {
-        disk(c, p.x, p.y, 0.18, "#ffcf40", "#132d47", 0.052);
-        disk(c, p.x, p.y, 0.075, "#fff");
-      }
-      c.translate(target.x, target.y);
-      if (miss) {
-        c.strokeStyle = color;
-        c.lineWidth = 0.08;
+  private sites() {
+    const c = this.c;
+    if (this.placing) {
+      for (let t = 0; t < WIDTH * HEIGHT; t++) {
+        if (this.game.placementError(BLUE, t)) continue;
+        const { x, y } = this.cell(t);
         c.beginPath();
-        c.moveTo(-0.18, -0.18);
-        c.lineTo(0.18, 0.18);
-        c.moveTo(-0.18, 0.18);
-        c.lineTo(0.18, -0.18);
-        c.stroke();
-      } else {
-        c.beginPath();
-        c.roundRect(-0.48, -0.48, 0.96, 0.96, 0.12);
-        c.fillStyle = "#ffe244a0";
+        c.roundRect(x - 0.43, y - 0.43, 0.86, 0.86, 0.1);
+        c.fillStyle = "#8effda73";
         c.fill();
-        c.strokeStyle = "#563605";
-        c.lineWidth = 0.11;
+        c.strokeStyle = "#d0fff5";
+        c.lineWidth = 0.04;
         c.stroke();
-        c.strokeStyle = "#ffed69";
-        c.lineWidth = 0.065;
-        c.stroke();
-        disk(c, 0, 0, 0.24, "#6f370ba8", "#fff", 0.048);
-        disk(c, 0, 0, 0.065, "#fff");
-        for (let i = 0; i < 4; i++) {
-          c.rotate(Math.PI / 2);
-          c.fillStyle = "white";
-          c.fillRect(-0.03, -0.365, 0.06, 0.19);
-        }
       }
-      c.restore();
     }
+    const tile = this.placing ? this.hoverTile : this.selectedTile;
+    if (tile < 0) return;
+    const valid = !this.game.placementError(BLUE, tile);
+    const { x, y } = this.cell(tile);
+    c.save();
+    c.translate(x, y);
+    c.beginPath();
+    c.roundRect(-0.48, -0.48, 0.96, 0.96, 0.09);
+    c.fillStyle = valid ? "#ffed79" : "#e8354e8f";
+    c.fill();
+    c.lineWidth = 0.11;
+    c.strokeStyle = valid ? "#604412" : "#ffc4bd";
+    c.stroke();
+    if (valid) {
+      c.globalAlpha = 0.76;
+      c.scale(0.52, 0.52);
+      cannon(c, BLUE, this.tall ? -Math.PI / 2 : 0, 0);
+    }
+    c.restore();
   }
-  private base(side: Side, time: number, now: number) {
+  private base(gun: Cannon, time: number) {
     const c = this.c,
       game = this.game;
-    const dir = game.aim[side];
-    const p = this.screen(this.game.cannons[side]);
+    const { side } = gun;
+    const main = game.cannons.find((g) => g.side === side) === gun;
+    const dir = sweep(gun, game.ticks);
+    const p = this.screen(gun);
     const sign = side === BLUE ? 1 : -1;
-    const crew = Math.min(10, Math.ceil(game.troops[side] / 2));
+    const crew = main ? Math.min(10, Math.ceil(game.troops[side] / 2)) : 0;
     const rows = Math.ceil(crew / 2);
     for (let i = 0; i < crew; i++) {
       const u = sign * (-1.98 - 0.89 * (i % 2));
       const v = (Math.floor(i / 2) - (rows - 1) / 2) * 0.91;
+      const col = Math.floor(gun.x + u),
+        row = Math.floor(gun.y + v);
+      if (
+        !game.map.isValidCoord(col, row) ||
+        game.map.ownerID(game.map.ref(col, row)) !== side ||
+        game.cannons.some(
+          (g) => Math.hypot(g.x - gun.x - u, g.y - gun.y - v) < 1.25,
+        )
+      )
+        continue;
       c.save();
       c.translate(
         p.x + (this.tall ? v : u),
@@ -348,12 +332,15 @@ export class Board {
     c.save();
     c.translate(p.x, p.y);
     const bearing = Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
-    cannon(c, side, bearing, Math.max(0, 1 - (now - this.kick[side]) / 0.18));
+    const size = main ? 0.9 : 0.64;
+    c.scale(size, size);
+    cannon(c, side, bearing, Math.max(0, 1 - (game.ticks - gun.lastShot) / 11));
     c.restore();
   }
 
-  draw(mode: Mode, now: number) {
-    if (this.dirty) this.terrain();
+  draw(now: number) {
+    if (this.dirty || this.drawnGuns !== this.game.cannons.length)
+      this.terrain();
     const c = this.c;
     const motion = !prefersReducedMotion();
     const time = motion ? now : 0;
@@ -402,8 +389,8 @@ export class Board {
       flag(c, this.game.map.ownerID(t), time + t);
       c.restore();
     }
-    for (const side of sides) this.base(side, time, now);
-    if (!this.game.result) this.guide(mode, time);
+    for (const gun of this.game.cannons) this.base(gun, time);
+    if (this.placing || this.selectedTile >= 0) this.sites();
     for (const shot of this.game.rounds) {
       const p = this.screen(shot);
       const tail = this.screen({
