@@ -96,13 +96,14 @@ export function travel(
   distance: number,
   maxBanks: number,
   onBank?: (at: Point) => void,
+  stopsAt?: (tile: number) => boolean,
 ): number | null {
   const land = (x: number, y: number) =>
     map.isValidCoord(x, y) && map.isLand(map.ref(x, y));
   while (distance > 0) {
     const { col, row, dx, dy } = shot;
     const here = map.ref(col, row);
-    if (map.ownerID(here) !== shot.side) return here;
+    if (stopsAt ? stopsAt(here) : map.ownerID(here) !== shot.side) return here;
     const sx = Math.sign(dx),
       sy = Math.sign(dy);
     const tx = dx === 0 ? Infinity : (col + Number(dx > 0) - shot.x) / dx;
@@ -131,7 +132,7 @@ export function travel(
     if (crossesX && !wallX) shot.col += sx;
     if (crossesY && !wallY) shot.row += sy;
     const next = map.ref(shot.col, shot.row);
-    if (map.ownerID(next) !== shot.side) return next;
+    if (stopsAt ? stopsAt(next) : map.ownerID(next) !== shot.side) return next;
   }
   return null;
 }
@@ -147,7 +148,9 @@ export const weapons = {
 export const MORTAR_RADIUS = 6;
 const THROW = 39;
 export const FRAGMENTS = 36;
-export const SERVICE = 24 * FPS;
+export const MAX_HP = 100;
+const BASE_RADIUS = 2;
+const DAMAGE = { pellet: 8, mortar: 35, starburst: 40 };
 export const MAX_CANNONS = 6;
 export const CAPACITY = 20;
 export const GOAL = 80;
@@ -164,15 +167,18 @@ export interface Cannon extends Point {
   readonly tile: number;
   readonly period: number;
   readonly phase: number;
-  readonly expires: number;
+  hp: number;
+  lastHit: number;
   nextVolley: number;
   lastShot: number;
+}
+export interface Starburst extends Round {
+  source: Cannon;
 }
 export interface Shell {
   origin: Point;
   target: Point;
   side: Side;
-  kind: "mortar" | "starburst";
   launched: number;
   lands: number;
 }
@@ -208,6 +214,7 @@ export class Arena {
   readonly troops = [0, 10, 10];
   readonly rounds: Round[] = [];
   readonly shells: Shell[] = [];
+  readonly pods: Starburst[] = [];
   readonly impacts: Impact[] = [];
   readonly cannons: Cannon[] = [];
   // Only changed cells need repainting, even during a large mortar blast.
@@ -296,7 +303,8 @@ export class Arena {
       phase: 53 + id * 73 + (side === BLUE ? 0 : 17),
       lastShot: -FPS,
       nextVolley: this.ticks + 6,
-      expires: this.ticks + SERVICE,
+      hp: MAX_HP,
+      lastHit: -FPS,
     });
     return true;
   }
@@ -334,29 +342,20 @@ export class Arena {
   }
   // A mortar holds a fixed patch down its lane. On a short headland, bring
   // the landing point back to the last reachable piece of land.
-  private mortarTarget(gun: Cannon): Point {
-    const sign = gun.side === BLUE ? 1 : -1;
-    const row = Math.floor(gun.y);
-    const reach = Math.max(THROW, sign * (middle - Math.floor(gun.x)));
+  mortarTarget(side: Side, tile: number): Point {
+    const sign = side === BLUE ? 1 : -1;
+    const row = this.map.y(tile),
+      col = this.map.x(tile);
+    const reach = Math.max(THROW, sign * (middle - col));
     for (let d = reach; d > 0; d--) {
-      const x = Math.floor(gun.x) + sign * d;
+      const x = col + sign * d;
       if (
         this.map.isValidCoord(x, row) &&
         this.map.isLand(this.map.ref(x, row))
       )
-        return { x: x + 0.5, y: gun.y };
+        return { x: x + 0.5, y: row + 0.5 };
     }
-    return { x: gun.x, y: gun.y };
-  }
-  // Starburst lobs to the live front. Lock the destination at launch so
-  // a moving border can overtake a shell before it breaks apart.
-  private starTarget(gun: Cannon): Point {
-    const dir = sweep(gun, this.ticks);
-    const ray = launch(gun.side, { x: dir.x, y: dir.y * 0.48 }, gun);
-    const t = travel(this.map, ray, Infinity, this.rules.banks);
-    return t === null || t === EXPIRED
-      ? this.mortarTarget(gun)
-      : { x: this.map.x(t) + 0.5, y: this.map.y(t) + 0.5 };
+    return { x: col + 0.5, y: row + 0.5 };
   }
   private fire(gun: Cannon) {
     const { kind, side } = gun;
@@ -366,16 +365,48 @@ export class Arena {
       this.rounds.push(launch(side, sweep(gun, this.ticks), gun));
       return;
     }
-    const target =
-      kind === "mortar" ? this.mortarTarget(gun) : this.starTarget(gun);
+    if (kind === "starburst") {
+      // Sweep a band on the far side. Once fired a pod travels in a
+      // straight line, independent of later changes to the front.
+      const sign = side === BLUE ? 1 : -1;
+      const far = side === BLUE ? WIDTH - 14 : 14;
+      const dir = {
+        x: sign * Math.max(24, sign * (far - gun.x)),
+        y: HEIGHT / 2 + 12 * sweep(gun, this.ticks).y - gun.y,
+      };
+      this.pods.push({ ...launch(side, dir, gun), source: gun });
+      return;
+    }
     this.shells.push({
       origin: { x: gun.x, y: gun.y },
-      target,
+      target: this.mortarTarget(side, gun.tile),
       side,
-      kind,
       launched: this.ticks,
-      lands: this.ticks + (kind === "mortar" ? 57 : 42),
+      lands: this.ticks + 57,
     });
+  }
+  private destroy(index: number) {
+    const [lost] = this.cannons.splice(index, 1);
+    lost.hp = 0;
+    this.impacts.push({
+      x: lost.x,
+      y: lost.y,
+      side: lost.side,
+      effect: "lost",
+    });
+  }
+  private damage(side: Side, at: Point, radius: number, amount: number) {
+    for (let i = this.cannons.length - 1; i >= 0; i--) {
+      const g = this.cannons[i];
+      if (g.side === side) continue;
+      // Distance to the edge of the weapon's square footprint.
+      const dx = Math.max(0, Math.abs(at.x - g.x) - BASE_RADIUS);
+      const dy = Math.max(0, Math.abs(at.y - g.y) - BASE_RADIUS);
+      if (dx * dx + dy * dy > radius * radius) continue;
+      g.hp -= amount;
+      g.lastHit = this.ticks;
+      if (g.hp <= 0) this.destroy(i);
+    }
   }
   private claim(side: Side, tile: number) {
     const old = this.map.ownerID(tile);
@@ -385,25 +416,13 @@ export class Arena {
     this.map.setOwnerID(tile, side);
     this.changed.push(tile);
     const index = this.cannons.findIndex((g) => g.tile === tile);
-    if (index !== -1) {
-      const [lost] = this.cannons.splice(index, 1);
-      this.impacts.push({
-        x: lost.x,
-        y: lost.y,
-        side: lost.side,
-        effect: "lost",
-      });
-    }
+    if (index !== -1) this.destroy(index);
   }
-  private landShell({ kind, side, target }: Shell) {
+  private landShell({ side, target }: Shell) {
     const col = Math.floor(target.x),
       row = Math.floor(target.y);
-    this.impacts.push({ ...target, side, effect: kind });
-    if (kind === "starburst") {
-      this.claim(side, this.map.ref(col, row));
-      for (const dir of spray) this.rounds.push(launch(side, dir, target));
-      return;
-    }
+    this.impacts.push({ ...target, side, effect: "mortar" });
+    this.damage(side, target, MORTAR_RADIUS, DAMAGE.mortar);
     const r = MORTAR_RADIUS;
     for (let y = -r; y <= r; y++)
       for (let x = -r; x <= r; x++) {
@@ -412,6 +431,54 @@ export class Arena {
         const t = this.map.ref(col + x, row + y);
         if (this.map.isLand(t)) this.claim(side, t);
       }
+  }
+  private flyPod(pod: Starburst) {
+    const contact = (t: number) =>
+      this.cannons.find(
+        (g) =>
+          g !== pod.source &&
+          Math.abs(g.x - this.map.x(t) - 0.5) <= BASE_RADIUS &&
+          Math.abs(g.y - this.map.y(t) - 0.5) <= BASE_RADIUS,
+      );
+    // Zero banks stops at the first wet face, including the outer map edge.
+    const t = travel(
+      this.map,
+      pod,
+      64 / FPS,
+      0,
+      undefined,
+      (tile) => !!contact(tile),
+    );
+    if (t === null) return true;
+    const hit = t === EXPIRED ? undefined : contact(t);
+    const at = { x: pod.col + 0.5, y: pod.row + 0.5 };
+    this.impacts.push({
+      x: pod.x,
+      y: pod.y,
+      side: pod.side,
+      effect: "starburst",
+    });
+    this.damage(pod.side, at, 1, DAMAGE.starburst);
+    for (const dir of spray) {
+      let origin = at;
+      if (hit) {
+        // Eject the balls just outside the casing so a direct hit does
+        // one round of damage, rather than spawning 36 shots inside it.
+        const k =
+          (BASE_RADIUS + 1) / Math.max(Math.abs(dir.x), Math.abs(dir.y));
+        const x = hit.x + Math.round(dir.x * k),
+          y = hit.y + Math.round(dir.y * k);
+        const col = Math.floor(x),
+          row = Math.floor(y);
+        if (
+          this.map.isValidCoord(col, row) &&
+          this.map.isLand(this.map.ref(col, row))
+        )
+          origin = { x, y };
+      }
+      this.rounds.push(launch(pod.side, dir, origin));
+    }
+    return false;
   }
   step() {
     this.impacts.length = 0;
@@ -423,9 +490,6 @@ export class Arena {
         CAPACITY,
         this.troops[side] + this.income(side) / FPS,
       );
-    for (let i = this.cannons.length - 1; i >= 0; i--) {
-      if (this.cannons[i].expires <= this.ticks) this.cannons.splice(i, 1);
-    }
     this.deployOpponent();
     for (const gun of this.cannons)
       if (this.ticks >= gun.nextVolley) this.fire(gun);
@@ -438,15 +502,16 @@ export class Arena {
       if (tile === null) this.rounds[active++] = shot;
       else if (tile !== EXPIRED) {
         this.claim(shot.side, tile);
-        this.impacts.push({
-          x: this.map.x(tile) + 0.5,
-          y: this.map.y(tile) + 0.5,
-          side: shot.side,
-          effect: "hit",
-        });
+        const at = { x: this.map.x(tile) + 0.5, y: this.map.y(tile) + 0.5 };
+        this.damage(shot.side, at, 0, DAMAGE.pellet);
+        this.impacts.push({ ...at, side: shot.side, effect: "hit" });
       }
     }
     this.rounds.length = active;
+    for (let i = 0; i < this.pods.length;) {
+      if (this.flyPod(this.pods[i])) i++;
+      else this.pods.splice(i, 1);
+    }
     for (let i = 0; i < this.shells.length;) {
       if (this.shells[i].lands > this.ticks) i++;
       else this.landShell(this.shells.splice(i, 1)[0]);

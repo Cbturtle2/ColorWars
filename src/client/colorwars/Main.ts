@@ -5,7 +5,6 @@ import {
   type Kind,
   kinds,
   weapons,
-  SERVICE,
   FRAGMENTS,
   MAX_CANNONS,
   CAPACITY,
@@ -46,7 +45,6 @@ const build = el("build");
 const site = el("site");
 const limits = {
   max: MAX_CANNONS,
-  seconds: SERVICE / FPS,
   balls: FRAGMENTS,
   rate: FPS / weapons.cannon.interval,
 };
@@ -90,6 +88,14 @@ const buttons = kinds.map((kind, i) => {
   (action.firstChild as HTMLCanvasElement)
     .getContext("2d")!
     .drawImage(icon, 0, 0);
+  for (const event of ["pointerenter", "focus"])
+    action.addEventListener(event, () => {
+      board.previewKind = kind;
+    });
+  for (const event of ["pointerleave", "blur"])
+    action.addEventListener(event, () => {
+      board.previewKind = null;
+    });
   action.addEventListener("click", () => {
     board.kind = kind;
     place(board.selectedTile);
@@ -170,6 +176,7 @@ function notify(key: string) {
 function cancelBuild() {
   board.placing = false;
   board.hoverTile = -1;
+  board.previewKind = null;
   board.selectedTile = -1;
   site.hidden = true;
   build.setAttribute("aria-pressed", "false");

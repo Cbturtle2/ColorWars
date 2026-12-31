@@ -8,7 +8,7 @@ import {
   GOAL,
   CAPACITY,
   MAX_CANNONS,
-  SERVICE,
+  MAX_HP,
   FRAGMENTS,
   MORTAR_RADIUS,
   defaultRules,
@@ -105,20 +105,49 @@ describe("ColorWars deployment", () => {
     expect(a.troops[BLUE]).toBe(CAPACITY);
     expect(a.count(BLUE)).toBe(MAX_CANNONS);
     expect(a.build(RED, a.map.ref(67, 17), "mortar")).toBe(true);
-    advance(a, 10);
+    advance(a, 6);
     expect(a.cannons.every((g) => g.lastShot > 0)).toBe(true);
     expect(a.cannons[0].period).not.toBe(a.cannons[3].period);
-    expect(a.shells).toHaveLength(5);
+    expect(a.shells).toHaveLength(3);
+    expect(a.pods).toHaveLength(2);
   });
-  it("retires weapons on time and keeps the clock running with zero units", () => {
-    const a = practice();
-    advance(a, SERVICE - 1);
-    expect(a.count(BLUE)).toBe(1);
-    advance(a, 2);
-    expect(a.cannons).toHaveLength(0);
-    expect(a.ticks).toBe(SERVICE + 1);
+  it.each(kinds)("keeps an undamaged %s firing past 24 seconds", (kind) => {
+    const a = practice(kind);
+    const gun = a.cannons[0];
+    advance(a, 30 * FPS);
+    expect(a.cannons).toEqual([gun]);
+    expect(gun.hp).toBe(MAX_HP);
+    expect(gun.lastShot).toBeGreaterThan(24 * FPS);
     expect(a.troops[BLUE]).toBe(CAPACITY);
-    expect(a.build(BLUE, a.map.ref(16, 22), "mortar")).toBe(true);
+  });
+  it("chips health on the casing and frees a slot at zero without needing to capture the center", () => {
+    const a = practice();
+    const gun = a.cannons[0];
+    for (let t = 0; t < 13; t++) {
+      const x = 14.5 + (t % 5),
+        y = 20.5 + Math.floor(t / 5);
+      if (t === 12) a.rounds.push(launch(RED, straight, { x: 18.5, y: 24.5 }));
+      else a.rounds.push(launch(RED, straight, { x, y }));
+      a.step();
+      expect(gun.hp).toBe(Math.max(0, MAX_HP - 8 * (t + 1)));
+      expect(a.count(BLUE)).toBe(t === 12 ? 0 : 1);
+    }
+    expect(a.map.ownerID(gun.tile)).toBe(BLUE);
+    expect(a.placementError(BLUE, gun.tile)).toBeNull();
+    expect(a.impacts.filter((f) => f.effect === "lost")).toHaveLength(1);
+  });
+  it("applies one mortar splash hit per blast at the edge without hitting friendly weapons", () => {
+    const a = practice("mortar");
+    const tile = a.map.ref(62, 22);
+    expect(a.build(RED, tile, "cannon")).toBe(true);
+    const target = a.cannons[1];
+    advance(a, 63);
+    expect(target.hp).toBe(MAX_HP - 35);
+    expect(a.map.ownerID(tile)).toBe(RED);
+    advance(a, 2 * weapons.mortar.interval);
+    expect(a.count(RED)).toBe(0);
+    expect(a.map.ownerID(tile)).toBe(RED);
+    expect(a.cannons[0].hp).toBe(MAX_HP);
   });
   it("destroys even the last weapon when its tile changes color", () => {
     const a = practice();
@@ -165,6 +194,7 @@ describe("Automatic weapons", () => {
     advance(a, 6);
     const { target, lands } = a.shells[0];
     expect(target).toEqual({ x: 55.5, y: home.y });
+    expect(target).toEqual(a.mortarTarget(BLUE, a.cannons[0].tile));
     advance(a, lands - a.ticks - 1);
     expect(a.land[BLUE]).toBe(initial);
     a.step();
@@ -188,30 +218,64 @@ describe("Automatic weapons", () => {
     expect(a.changed.every((t) => a.map.isLand(t))).toBe(true);
     expect(a.land.reduce((n, m) => n + m)).toBe(a.map.numLandTiles());
   });
-  it("splits a Starburst pod on landing into a ring of single-use balls", () => {
+  it("sends Starburst through neutral and enemy territory without painting and bursts at the far coast", () => {
     const a = practice("starburst");
-    const n = a.land[BLUE];
+    const before = [...a.land];
     advance(a, 6);
-    const { target, lands } = a.shells[0];
-    expect(target.x).toBe(46.5);
-    advance(a, lands - a.ticks - 1);
-    expect(a.rounds).toHaveLength(0);
-    expect(a.land[BLUE]).toBe(n);
-    a.step();
     expect(a.shells).toHaveLength(0);
-    expect(a.land[BLUE]).toBe(n + 1);
-    expect(a.rounds).toHaveLength(FRAGMENTS);
-    expect(a.rounds.every((r) => r.x === target.x && r.y === target.y)).toBe(
-      true,
+    const pod = a.pods[0];
+    expect(pod.source).toBe(a.cannons[0]);
+    advance(a, 54);
+    expect(pod.x).toBeGreaterThan(75);
+    expect(a.map.ownerID(a.map.ref(pod.col, pod.row))).toBe(RED);
+    expect(a.rounds).toHaveLength(0);
+    expect(a.land).toEqual(before);
+    while (a.pods.includes(pod) && a.ticks < 100) a.step();
+    expect(a.pods).toHaveLength(0);
+    expect(a.impacts).toContainEqual(
+      expect.objectContaining({ effect: "starburst", x: 90 }),
     );
+    expect(a.map.isLand(a.map.ref(pod.col, pod.row))).toBe(true);
+    expect(a.map.isLand(a.map.ref(pod.col + 1, pod.row))).toBe(false);
+    expect(pod.banks).toBe(0);
+    expect(a.land).toEqual(before);
+    expect(a.rounds).toHaveLength(FRAGMENTS);
     expect(
       new Set(a.rounds.map((r) => [Math.sign(r.dx), Math.sign(r.dy)].join()))
         .size,
     ).toBe(8);
-    advance(a, 12);
-    expect(a.land[BLUE]).toBeGreaterThan(n + 1);
-    expect(a.rounds.length).toBeGreaterThan(0);
-    expect(a.land[BLUE] - n + a.rounds.length).toBe(FRAGMENTS + 1);
+    advance(a, 15);
+    expect(a.land[BLUE] - before[BLUE]).toBe(FRAGMENTS);
+    expect(a.map.ownerID(a.map.ref(70, 23))).toBe(RED);
+    expect(a.map.ownerID(a.map.ref(90, pod.row))).toBe(0);
+  });
+  it("detects a newly placed weapon between launch and impact and bursts once against its casing", () => {
+    const a = practice("starburst");
+    advance(a, 28);
+    const before = [...a.land];
+    const tile = a.map.ref(62, 24);
+    expect(a.build(RED, tile, "mortar")).toBe(true);
+    const gun = a.cannons[1];
+    advance(a, 18);
+    expect(a.pods).toHaveLength(0);
+    expect(a.rounds).toHaveLength(FRAGMENTS);
+    expect(a.impacts.filter((f) => f.effect === "starburst")).toHaveLength(1);
+    expect(a.land).toEqual(before);
+    expect(gun.hp).toBe(MAX_HP - 40);
+    advance(a, 14);
+    expect(gun.hp).toBe(MAX_HP - 40);
+    expect(a.map.ownerID(tile)).toBe(RED);
+  });
+  it("ignores its own launcher and bursts harmlessly against another friendly weapon", () => {
+    const a = practice("starburst");
+    a.troops[BLUE] = 10;
+    a.build(BLUE, a.map.ref(30, 22), "mortar");
+    advance(a, 15);
+    expect(a.pods).toHaveLength(1);
+    a.step();
+    expect(a.pods).toHaveLength(0);
+    expect(a.cannons.every((g) => g.hp === MAX_HP)).toBe(true);
+    expect(a.rounds).toHaveLength(FRAGMENTS);
   });
 });
 

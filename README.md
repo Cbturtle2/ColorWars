@@ -17,14 +17,14 @@ Open [localhost:9000](http://localhost:9000). Both sides start with 10 troops an
 
 Tap a blue tile to choose a weapon, or select a weapon in the toolbar and tap a highlighted site. Keys **1–3** select a weapon, **C** toggles placement and **Esc** cancels. Every weapon fires automatically.
 
-| Weapon    | Troops | Behavior                                                                                                                          |
-| --------- | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Cannon    | 6      | Sweeps back and forth, firing 30 pellets a second. Good for pushing a broad front.                                                |
-| Mortar    | 8      | Lobs a shell straight down its lane every 1.6 seconds. A six-tile-radius blast captures dry land and can hold an isolated patch.  |
-| Starburst | 9      | Lobs a pod toward the front. On landing it takes the center tile and splits into 36 smaller balls that scatter in all directions. |
+| Weapon    | Troops | Behavior                                                                                                                           |
+| --------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Cannon    | 6      | Sweeps back and forth, firing 30 pellets a second. Good for pushing a broad front.                                                 |
+| Mortar    | 8      | Lobs a shell every 1.6 seconds at the marked tile. Hover during placement to preview the landing spot and six-tile blast radius.   |
+| Starburst | 9      | Shoots straight through land without changing its color. The pod bursts into 36 pellets on contact with water or any other weapon. |
 
 - Pellets and Starburst fragments cross friendly land, ricochet off the coast, and vanish when they take their first neutral or enemy tile.
-- Deploy up to six weapons, at least seven tiles apart and clear of flags. Each lasts 24 seconds, indicated by a green bar. Capturing the center tile destroys a weapon immediately. You can rebuild even after losing your last weapon.
+- Deploy up to six weapons, at least seven tiles apart and clear of flags. The green bar shows health. Weapons remain until an opponent captures the center tile or depletes all 100 health points. Pellet hits on the base deal 8 damage, mortar blasts deal 35 and Starburst impacts deal 40. Friendly weapons can trigger a burst without taking friendly damage. You can rebuild even after losing your last weapon.
 - You can store 20 troops. At the normal recruitment rate, each side gets one troop per second and an extra 0.08 per flag. The trailing side gains 0.04 troops per second for each percentage point of territory it trails by, up to an extra 0.85 per second.
 - Matches last 90 seconds by default. Press **P** or use the pause button to pause or restart. **Match settings** lets you change difficulty, length, recruitment speed and bounce limits. Choose **Practice** for an idle opponent.
 

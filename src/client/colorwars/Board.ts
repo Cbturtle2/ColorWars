@@ -8,7 +8,8 @@ import {
   type Kind,
   MORTAR_RADIUS,
   SCALE,
-  SERVICE,
+  MAX_HP,
+  type Side,
   sweep,
   type Point,
   WIDTH,
@@ -44,6 +45,7 @@ export class Board {
     size: number;
   })[] = [];
   kind: Kind = "cannon";
+  previewKind: Kind | null = null;
   placing = false;
   hoverTile = -1;
   selectedTile = -1;
@@ -209,6 +211,38 @@ export class Board {
     for (const tile of this.game.changed) this.paint(c, tile);
   }
 
+  private marker(target: Point, side: Side, preview = false) {
+    const c = this.c;
+    const p = this.screen(target);
+    c.save();
+    c.translate(p.x, p.y);
+    const color = side === BLUE ? "#47dfff" : "#ff8560";
+    if (preview) {
+      c.setLineDash([0.55, 0.45]);
+      disk(c, 0, 0, MORTAR_RADIUS, "#fff7c429", "#fff5ad", 0.17);
+      c.setLineDash([]);
+    }
+    // The marker stays readable when tiles are small on portrait screens.
+    const size = Math.max(0.86, Math.min(1.6, 11 / this.size));
+    c.scale(size, size);
+    disk(c, 0, 0, 0.85, "#071a37bc", "#09274a", 0.42);
+    disk(c, 0, 0, 0.85, "transparent", color, 0.25);
+    disk(c, 0, 0, 0.25, "white");
+    for (let i = 0; i < 4; i++) {
+      c.rotate(Math.PI / 2);
+      c.beginPath();
+      c.moveTo(0.62, 0);
+      c.lineTo(1.22, 0);
+      c.lineWidth = 0.38;
+      c.strokeStyle = "#0b203d";
+      c.stroke();
+      c.lineWidth = 0.18;
+      c.strokeStyle = "#fff";
+      c.stroke();
+    }
+    c.restore();
+  }
+
   private sites() {
     const c = this.c;
     if (this.placing) {
@@ -223,6 +257,7 @@ export class Board {
     if (tile < 0) return;
     const { x, y } = this.cell(tile);
     const valid = !this.game.placementError(BLUE, tile);
+    const kind = this.previewKind ?? this.kind;
     c.save();
     c.translate(x, y);
     disk(
@@ -237,9 +272,11 @@ export class Board {
     if (valid) {
       c.globalAlpha = 0.85;
       c.scale(2.2, 2.2);
-      weapon(c, this.kind, BLUE, this.tall ? -Math.PI / 2 : 0, 0);
+      weapon(c, kind, BLUE, this.tall ? -Math.PI / 2 : 0, 0);
     }
     c.restore();
+    if (valid && kind === "mortar")
+      this.marker(this.game.mortarTarget(BLUE, tile), BLUE, true);
   }
 
   private base(gun: Cannon) {
@@ -258,12 +295,15 @@ export class Board {
     c.translate(p.x, p.y);
     c.scale(2.25, 2.25);
     weapon(c, gun.kind, gun.side, bearing, recoil);
-    const left = (gun.expires - this.game.ticks) / SERVICE;
+    const left = gun.hp / MAX_HP;
+    if (this.game.ticks - gun.lastHit < 8)
+      disk(c, 0, 0, 1.17, "#ffaf6933", "#fff3b4", 0.075);
     c.fillStyle = "#081b36";
     c.beginPath();
     c.roundRect(-1, 1.16, 2, 0.32, 0.11);
     c.fill();
-    c.fillStyle = left < 0.2 ? "#ffd94b" : "#9effc6";
+    c.fillStyle =
+      left <= 0.25 ? "#ff6267" : left <= 0.5 ? "#ffd94b" : "#9effc6";
     c.fillRect(-0.91, 1.24, 1.82 * left, 0.15);
     c.restore();
   }
@@ -353,7 +393,42 @@ export class Board {
       );
     }
     for (const gun of this.game.cannons) this.base(gun);
+    for (const gun of this.game.cannons) {
+      if (gun.kind === "mortar")
+        this.marker(this.game.mortarTarget(gun.side, gun.tile), gun.side);
+    }
+    for (const pod of this.game.pods) {
+      const p = this.screen(pod);
+      const end = this.screen({
+        x: pod.x - pod.dx * 3.8,
+        y: pod.y - pod.dy * 3.8,
+      });
+      c.save();
+      c.beginPath();
+      c.moveTo(end.x, end.y);
+      c.lineTo(p.x, p.y);
+      c.strokeStyle = pod.side === BLUE ? "#72edff98" : "#ffca6ea6";
+      c.lineWidth = 0.88;
+      c.stroke();
+      c.lineWidth = 0.28;
+      c.strokeStyle = "#fffbd8";
+      c.stroke();
+      c.translate(p.x, p.y);
+      shell(c, "starburst", pod.side, this.game.ticks * 0.13);
+      c.restore();
+    }
     for (const s of this.game.shells) {
+      // A shell can outlive the mortar that launched it.
+      if (
+        !this.game.cannons.some(
+          (g) =>
+            g.kind === "mortar" &&
+            g.x === s.origin.x &&
+            g.y === s.origin.y &&
+            g.side === s.side,
+        )
+      )
+        this.marker(s.target, s.side);
       const t = (this.game.ticks - s.launched) / (s.lands - s.launched);
       const height = 4 * t * (1 - t);
       const p = this.screen({
@@ -365,7 +440,7 @@ export class Board {
       c.translate(p.x, p.y - height * 6);
       const r = 1.12 + 0.55 * height;
       c.scale(r, r);
-      shell(c, s.kind, s.side, t * 6);
+      shell(c, "mortar", s.side, t * 6);
       c.restore();
     }
     for (let i = this.fx.length - 1; i >= 0; i--) {
@@ -381,7 +456,7 @@ export class Board {
       }
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
-      const radius = f.effect === "mortar" ? MORTAR_RADIUS : big ? 3.8 : 1;
+      const radius = f.effect === "mortar" ? MORTAR_RADIUS : big ? 4.4 : 1;
       const color = f.side === BLUE ? "#aeffff" : "#fff59c";
       disk(
         c,
