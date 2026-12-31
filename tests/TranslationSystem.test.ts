@@ -601,8 +601,8 @@ describe("Translation System", () => {
       for (const prefix of scan.dynamicPrefixes) dynamicPrefixes.add(prefix);
     }
 
-    const indexHtmlPath = path.join(PROJECT_ROOT, "index.html");
-    if (fs.existsSync(indexHtmlPath)) {
+    for (const file of ["index.html", "tests/fixtures/openfront.ejs"]) {
+      const indexHtmlPath = path.join(PROJECT_ROOT, file);
       const htmlContent = fs.readFileSync(indexHtmlPath, "utf-8");
       const htmlDataI18nKeys = extractDataI18nKeys(htmlContent);
       for (const key of htmlDataI18nKeys) {

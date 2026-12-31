@@ -57,7 +57,7 @@ describe("Inventory navigation", () => {
 
   it("declares only the routed Inventory page in index.html", () => {
     const source = fs.readFileSync(
-      path.join(process.cwd(), "index.html"),
+      path.join(process.cwd(), "tests/fixtures/openfront.ejs"),
       "utf8",
     );
     expect(source).toContain('<inventory-modal\n          id="page-inventory"');

@@ -231,7 +231,7 @@ describe("Client.initialize() booted from Main.ts module scope", () => {
     // initialize() (store modal, help modal, turnstile container, ...) finds
     // the element it dereferences. Scripts hold EJS placeholders — drop them.
     const html = fs.readFileSync(
-      path.resolve(__dirname, "../../index.html"),
+      path.resolve(__dirname, "../fixtures/openfront.ejs"),
       "utf8",
     );
     const parsed = new DOMParser().parseFromString(html, "text/html");

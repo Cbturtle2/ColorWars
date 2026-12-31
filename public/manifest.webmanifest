@@ -1,0 +1,9 @@
+{
+  "name": "ColorWars",
+  "short_name": "ColorWars",
+  "start_url": "./",
+  "display": "standalone",
+  "theme_color": "#101f38",
+  "background_color": "#101f38",
+  "icons": [{"src":"colorwars.svg","type":"image/svg+xml","sizes":"any"}]
+}

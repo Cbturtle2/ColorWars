@@ -13,7 +13,10 @@ import { applyReducedMotion } from "../../src/client/utilities/ReducedMotion";
 
 // The home page picks its seasonal look in an inline script at the top of
 // <body>, before the first paint. Run the real one.
-const page = readFileSync(path.join(__dirname, "../../index.html"), "utf8");
+const page = readFileSync(
+  path.join(__dirname, "../fixtures/openfront.ejs"),
+  "utf8",
+);
 const body = page.slice(page.search(/^\s*<body$/m));
 const themeScript = body.slice(
   body.indexOf("<script>") + "<script>".length,

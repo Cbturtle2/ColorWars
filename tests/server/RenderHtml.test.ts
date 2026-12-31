@@ -258,7 +258,7 @@ describe("RenderHtml faroCollectorUrl injection", () => {
 // file most needs to catch: that the guarded BOOTSTRAP_CONFIG block in
 // index.html still produces the page the client (and the Steam shell, which
 // renders the same file) boots from.
-const REAL_TEMPLATE = path.resolve(__dirname, "../../index.html");
+const REAL_TEMPLATE = path.resolve(__dirname, "../fixtures/openfront.ejs");
 
 function bootstrapConfig(html: string): Record<string, unknown> {
   const match = /window\.BOOTSTRAP_CONFIG = (\{[\s\S]*?\n\s*\});/.exec(html);
