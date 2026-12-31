@@ -2,10 +2,11 @@ import {
   Arena,
   BLUE,
   RED,
-  type Mode,
-  modes,
-  roundsPerVolley,
-  BUILD_COST,
+  type Kind,
+  kinds,
+  weapons,
+  SERVICE,
+  FRAGMENTS,
   MAX_CANNONS,
   CAPACITY,
   GOAL,
@@ -15,6 +16,7 @@ import {
 } from "@openfront/engine-lib/colorwars/Arena";
 import { colorwars } from "resources/lang/en.json";
 import { setStandaloneTranslations, translateText } from "../Translate";
+import { weapon } from "./Art";
 import { Board } from "./Board";
 import "./Game.css";
 
@@ -42,9 +44,15 @@ const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
 const build = el("build");
 const site = el("site");
-const limits = { cost: BUILD_COST, max: MAX_CANNONS };
+const limits = {
+  max: MAX_CANNONS,
+  seconds: SERVICE / FPS,
+  balls: FRAGMENTS,
+  rate: FPS / weapons.cannon.interval,
+};
 put("recruit", text("recruit", limits));
-put("price", text("cost", limits));
+put("units", text("units", limits));
+put("win", text("win", { goal: GOAL }));
 let game: Arena;
 let board: Board;
 let feedback = "";
@@ -53,38 +61,50 @@ let feedbackUntil = 0;
 let accumulator = 0;
 let lastFrame = performance.now();
 let sheet = "" as "help" | "settings" | "pause" | "end" | "";
-const buttons = modes.map((kind, i) => {
+const buttons = kinds.map((kind, i) => {
   const b = document.createElement("button");
   b.className = "choice";
-  const icon = document.createElement("span");
-  icon.className = "ammo " + kind;
-  for (let j = 0; j < roundsPerVolley[kind]; j++)
-    icon.append(document.createElement("i"));
+  b.title = text(kind + "Info", limits);
+  const icon = document.createElement("canvas");
+  icon.className = "unitIcon";
+  icon.width = icon.height = 144;
+  icon.setAttribute("aria-hidden", "true");
+  const c = icon.getContext("2d")!;
+  c.translate(kind === "cannon" ? 59 : 72, kind === "cannon" ? 80 : 72);
+  c.scale(47, 47);
+  weapon(c, kind, BLUE, kind === "cannon" ? -0.57 : 0, 0);
   const info = document.createElement("span");
   info.className = "text";
   const title = document.createElement("span");
   title.textContent = text(kind);
-  const count = document.createElement("small");
-  count.textContent =
-    roundsPerVolley[kind] === 1
-      ? text("round")
-      : text("rounds", { count: roundsPerVolley[kind] });
+  const cost = document.createElement("small");
+  cost.textContent = text("cost", { cost: weapons[kind].cost });
   const key = document.createElement("kbd");
   key.textContent = String(i + 1);
-  info.append(title, count);
+  info.append(title, cost);
   b.append(icon, info, key);
   b.addEventListener("click", () => choose(kind));
   el("modes").append(b);
-  return b;
+  const action = document.createElement("button");
+  action.append(icon.cloneNode(), info.cloneNode(true));
+  (action.firstChild as HTMLCanvasElement)
+    .getContext("2d")!
+    .drawImage(icon, 0, 0);
+  action.addEventListener("click", () => {
+    board.kind = kind;
+    place(board.selectedTile);
+  });
+  site.append(action);
+  return { b, action, kind };
 });
-function choose(kind: Mode) {
-  game.mode = kind;
-  buttons.forEach((b, i) =>
-    b.setAttribute("aria-pressed", String(modes[i] === kind)),
-  );
+function choose(kind: Kind) {
+  const cancel = board.placing && board.kind === kind;
+  cancelBuild();
+  board.kind = kind;
+  if (!cancel) toggleBuild();
 }
 function start(rules: Rules) {
-  game = new Arena(rules);
+  game = new Arena(rules, Math.floor(performance.now()));
   board = new Board(canvas, game);
   time = 1;
   feedbackUntil = 0;
@@ -92,7 +112,6 @@ function start(rules: Rules) {
   put("enemy", text(rules.opponent === 0 ? "training" : "cpu"));
   put("goal", text("goal", { goal: GOAL }));
   put("max", "/ " + CAPACITY);
-  choose("single");
   hide();
   hud();
 }
@@ -113,7 +132,16 @@ function hud() {
   el("fill").style.width = (stock / CAPACITY) * 100 + "%";
   const count = game.count(BLUE);
   const full = count >= MAX_CANNONS;
-  build.setAttribute("aria-disabled", String(full || stock < BUILD_COST));
+  for (const { b, action, kind } of buttons) {
+    b.setAttribute("aria-pressed", String(kind === board.kind));
+    const disabled = String(full || stock < weapons[kind].cost);
+    b.setAttribute("aria-disabled", disabled);
+    action.setAttribute("aria-disabled", disabled);
+  }
+  build.setAttribute(
+    "aria-disabled",
+    String(full || stock < weapons[board.kind].cost),
+  );
   put("buildTitle", text(board.placing ? "cancel" : "build"));
   put("buildInfo", text("count", { ...limits, count }));
   if (board.selectedTile >= 0) {
@@ -125,14 +153,18 @@ function hud() {
   }
   let hint = "";
   if (feedbackUntil > time) hint = feedback;
-  else if (board.placing) hint = text("place");
-  else if (game.ticks < 7 * FPS && count === 1 && site.hidden)
-    hint = text("ready");
+  else if (board.placing) hint = text(board.kind + "Info", limits);
+  else if (!game.started && site.hidden) hint = text("ready");
+  else if (game.started && !count && site.hidden) hint = text("rebuild");
   put("hint", hint);
 }
 
 function notify(key: string) {
-  feedback = text(key, limits);
+  feedback = text(key, {
+    ...limits,
+    cost: weapons[board.kind].cost,
+    unit: text(board.kind),
+  });
   feedbackUntil = time + 1.6;
 }
 function cancelBuild() {
@@ -145,7 +177,7 @@ function cancelBuild() {
 }
 function canBuild() {
   if (game.count(BLUE) >= MAX_CANNONS) notify("limit");
-  else if (game.troops[BLUE] < BUILD_COST) notify("low");
+  else if (game.troops[BLUE] < weapons[board.kind].cost) notify("low");
   else return true;
   return false;
 }
@@ -162,7 +194,7 @@ function place(tile: number) {
     notify(error);
     return;
   }
-  if (canBuild() && game.build(BLUE, tile)) {
+  if (canBuild() && game.build(BLUE, tile, board.kind)) {
     cancelBuild();
     notify("built");
   }
@@ -192,7 +224,10 @@ function selectTile(e: MouseEvent) {
     if (previous < 0) notify(error);
     return;
   }
-  if (!canBuild()) return;
+  if (game.count(BLUE) >= MAX_CANNONS) {
+    notify("limit");
+    return;
+  }
   board.selectedTile = tile;
   site.hidden = false;
   positionSite();
@@ -210,7 +245,6 @@ canvas.addEventListener("pointerleave", () => {
   board.hoverTile = -1;
 });
 build.addEventListener("click", toggleBuild);
-site.addEventListener("click", () => place(board.selectedTile));
 
 const select = (name: string) => el(name) as HTMLSelectElement;
 function hide() {
@@ -307,10 +341,10 @@ window.addEventListener("keydown", (e) => {
     show("pause");
     return;
   }
-  if (["1", "2", "3"].includes(e.key)) choose(modes[Number(e.key) - 1]);
+  if (["1", "2", "3"].includes(e.key)) choose(kinds[Number(e.key) - 1]);
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && !sheet) show("pause");
+  if (document.hidden && game.started && !sheet) show("pause");
 });
 new ResizeObserver(() => {
   board.resize();

@@ -5,14 +5,17 @@ import {
   flags,
   HEIGHT,
   type Impact,
+  type Kind,
+  MORTAR_RADIUS,
+  SCALE,
+  SERVICE,
   sweep,
   type Point,
-  RED,
   WIDTH,
 } from "@openfront/engine-lib/colorwars/Arena";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import { cannon, disk, flag, pine, rock, soldier, team } from "./Art";
+import { weapon, shell, disk, flag, pine, rock, team } from "./Art";
 
 const shades = [
   ["#ebce88", "#f5d995", "#f0d18b", "#f4d591", "#eccc80"],
@@ -35,7 +38,12 @@ export class Board {
   private readonly water = new PseudoRandom(111).shuffleArray(
     Array.from({ length: 850 }, (_, i) => i),
   );
-  private drawnGuns = 0;
+  private readonly scenery: (Point & {
+    tile: number;
+    tree: boolean;
+    size: number;
+  })[] = [];
+  kind: Kind = "cannon";
   placing = false;
   hoverTile = -1;
   selectedTile = -1;
@@ -45,6 +53,19 @@ export class Board {
     readonly game: Arena,
   ) {
     this.c = canvas.getContext("2d", { alpha: false })!;
+    const rng = new PseudoRandom(481);
+    for (let i = 0; i < WIDTH * HEIGHT; i++) {
+      if (!game.map.isLand(i) || Math.abs(game.map.x(i) - (WIDTH - 1) / 2) < 6)
+        continue;
+      if (!rng.chance(game.map.isShoreline(i) ? 31 : 90)) continue;
+      this.scenery.push({
+        tile: i,
+        x: game.map.x(i) + 0.5,
+        y: game.map.y(i) + 0.5,
+        tree: rng.chance(2),
+        size: rng.nextFloat(1.5, 2.65),
+      });
+    }
     this.resize();
   }
   resize() {
@@ -57,9 +78,12 @@ export class Board {
     this.tall = height > width * 1.1;
     const cols = this.tall ? HEIGHT : WIDTH,
       rows = this.tall ? WIDTH : HEIGHT;
-    this.size = Math.min(width / (cols + 1.4), height / (rows + 1.35));
+    this.size = Math.min(
+      width / (cols + 1.4 * SCALE),
+      height / (rows + 1.35 * SCALE),
+    );
     this.ox = (width - cols * this.size) / 2;
-    this.oy = (height - (rows + 0.19) * this.size) / 2;
+    this.oy = (height - (rows + 0.19 * SCALE) * this.size) / 2;
     this.dirty = true;
   }
   private screen({ x, y }: Point): Point {
@@ -102,18 +126,18 @@ export class Board {
     c.fillStyle = water;
     c.fillRect(0, 0, this.w, this.h);
     c.translate(this.ox, this.oy);
-    c.scale(this.size, this.size);
+    c.scale(this.size * SCALE, this.size * SCALE);
     const rng = new PseudoRandom(942);
     c.lineJoin = "round";
     c.lineCap = "round";
     for (let i = 0; i < 280; i++) {
       const x = rng.nextFloat(
-        -this.ox / this.size,
-        (this.w - this.ox) / this.size,
+        -this.ox / (this.size * SCALE),
+        (this.w - this.ox) / (this.size * SCALE),
       );
       const y = rng.nextFloat(
-        -this.oy / this.size,
-        (this.h - this.oy) / this.size,
+        -this.oy / (this.size * SCALE),
+        (this.h - this.oy) / (this.size * SCALE),
       );
       c.fillStyle = i % 2 ? "#94f6ff10" : "#00487e22";
       c.beginPath();
@@ -127,14 +151,19 @@ export class Board {
       c.fill();
     }
     const map = this.game.map;
-    const dry: number[] = [];
     const island = new Path2D();
-    for (let t = 0; t < WIDTH * HEIGHT; t++) {
-      if (!map.isLand(t)) continue;
-      dry.push(t);
-      const { x, y } = this.cell(t);
-      island.roundRect(x - 0.507, y - 0.507, 1.014, 1.014, 0.105);
-    }
+    for (let col = 0; col < WIDTH; col += SCALE)
+      for (let row = 0; row < HEIGHT; row += SCALE) {
+        if (!map.isLand(map.ref(col, row))) continue;
+        const p = this.screen({ x: col + SCALE / 2, y: row + SCALE / 2 });
+        island.roundRect(
+          p.x / SCALE - 0.507,
+          p.y / SCALE - 0.507,
+          1.014,
+          1.014,
+          0.1,
+        );
+      }
     // One continuous silhouette below the tiles: shoals, foam and cliff.
     for (const [dy, lw, fill] of [
       [0.19, 1.52, "#198ab6"],
@@ -156,191 +185,90 @@ export class Board {
       c.fill(island);
       c.restore();
     }
-    // A single shaded surface, with fine seams showing exactly what one round takes.
-    for (const t of dry) {
-      const { x, y } = this.cell(t);
-      const side = map.ownerID(t);
-      c.fillStyle = shades[side][rng.nextInt(0, shades[side].length)];
-      c.beginPath();
-      c.roundRect(x - 0.505, y - 0.505, 1.01, 1.01, 0.043);
-      c.fill();
-      c.strokeStyle = side === 0 ? "#81562a3d" : "#14395a36";
-      c.lineWidth = 0.022;
-      c.stroke();
-      c.fillStyle = "#ffffff24";
-      c.fillRect(x - 0.46, y - 0.48, 0.92, 0.027);
-      c.fillStyle = "#15345412";
-      c.fillRect(x - 0.46, y + 0.432, 0.92, 0.045);
-      for (let j = 0; j < 4; j++) {
-        const u = x + rng.nextFloat(-0.37, 0.36),
-          v = y + rng.nextFloat(-0.38, 0.37);
-        c.fillStyle = j % 2 ? "#fffce740" : "#112e5026";
-        c.beginPath();
-        c.roundRect(u, v, rng.nextFloat(0.045, 0.138), 0.043, 0.02);
-        c.fill();
-      }
-      if (rng.chance(4)) {
-        const a = x + rng.nextFloat(-0.26, 0.26),
-          b = y + rng.nextFloat(-0.18, 0.25);
-        c.strokeStyle = ["#b9914e", "#2178bc", "#c44343"][side];
-        c.lineWidth = 0.048;
-        c.beginPath();
-        c.moveTo(a - 0.095, b - 0.08);
-        c.lineTo(a - 0.05, b);
-        c.moveTo(a + 0.025, b);
-        c.lineTo(a + 0.08, b - 0.128);
-        c.stroke();
-      }
-    }
-    for (const t of dry) {
-      const { x, y } = this.cell(t);
-      const owner = map.ownerID(t);
-      const col = map.x(t),
-        row = map.y(t);
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
-        const other = map.isValidCoord(col + dx, row + dy)
-          ? map.ref(col + dx, row + dy)
-          : -1;
-        const coast = other < 0 || !map.isLand(other);
-        if (!coast && (!owner || owner === map.ownerID(other))) continue;
-        const u = this.tall ? dy : dx,
-          v = this.tall ? -dx : dy;
-        c.strokeStyle = coast
-          ? v === 1
-            ? "#0f34474a"
-            : "#ffffff79"
-          : owner === BLUE
-            ? "#bdf5ff"
-            : "#ffddbd";
-        c.lineWidth = coast ? 0.062 : 0.079;
-        const m = 0.5 - c.lineWidth * 0.5;
-        c.beginPath();
-        c.moveTo(x + u * m - v * 0.475, y + v * m + u * 0.475);
-        c.lineTo(x + u * m + v * 0.475, y + v * m - u * 0.475);
-        c.stroke();
-      }
-    }
-    // Scenic objects are decoration. Their footprints never change collision.
-    for (const t of dry.sort((a, b) => this.cell(a).y - this.cell(b).y)) {
-      const { x, y } = this.cell(t);
-      const col = map.x(t),
-        row = map.y(t);
-      const edge = Math.min(col, WIDTH - 1 - col);
-      if (
-        flags.includes(t) ||
-        edge === 15 ||
-        this.game.cannons.some((base) => {
-          return (
-            Math.abs(row + 0.5 - base.y) <= 1 &&
-            Math.abs(col + 0.5 - base.x) <= 1
-          );
-        })
-      )
-        continue;
-      const scenery = new PseudoRandom(942 + t);
-      if (scenery.chance(map.isShoreline(t) ? 5 : 13)) {
-        const size = scenery.nextFloat(0.62, 1.03);
-        pine(c, x - 0.14, y + 0.19, size, edge < 10);
-        if (scenery.chance(2)) pine(c, x + 0.22, y + 0.29, size * 0.73);
-      } else if (scenery.chance(12)) {
-        rock(c, x + 0.06, y + 0.14, 0.5);
-        rock(c, x - 0.21, y + 0.25, 0.28);
-      }
-    }
-    this.drawnGuns = this.game.cannons.length;
+    c.scale(1 / SCALE, 1 / SCALE);
+    for (let t = 0; t < WIDTH * HEIGHT; t++)
+      if (map.isLand(t)) this.paint(c, t);
     this.dirty = false;
   }
-
+  private paint(c: CanvasRenderingContext2D, t: number) {
+    const { x, y } = this.cell(t);
+    const owner = this.game.map.ownerID(t);
+    const colors = shades[owner];
+    c.fillStyle = colors[((t * 731) % 229) % colors.length];
+    c.fillRect(x - 0.51, y - 0.51, 1.02, 1.02);
+    c.fillStyle = "#15345432";
+    c.fillRect(x - 0.5, y + 0.41, 1, 0.09);
+    c.fillRect(x + 0.41, y - 0.5, 0.09, 1);
+    c.fillStyle = "#ffffff18";
+    c.fillRect(x - 0.5, y - 0.5, 1, 0.08);
+  }
   record(now: number) {
-    for (const hit of this.game.impacts) {
-      this.fx.push({ ...hit, time: now });
-      if (hit.tile !== null) this.dirty = true;
-    }
+    for (const hit of this.game.impacts) this.fx.push({ ...hit, time: now });
+    if (this.dirty || !this.game.changed.length) return;
+    const c = this.cache.getContext("2d")!;
+    for (const tile of this.game.changed) this.paint(c, tile);
   }
 
   private sites() {
     const c = this.c;
     if (this.placing) {
+      c.fillStyle = "#8affd668";
       for (let t = 0; t < WIDTH * HEIGHT; t++) {
         if (this.game.placementError(BLUE, t)) continue;
         const { x, y } = this.cell(t);
-        c.beginPath();
-        c.roundRect(x - 0.43, y - 0.43, 0.86, 0.86, 0.1);
-        c.fillStyle = "#8effda73";
-        c.fill();
-        c.strokeStyle = "#d0fff5";
-        c.lineWidth = 0.04;
-        c.stroke();
+        c.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
       }
     }
     const tile = this.placing ? this.hoverTile : this.selectedTile;
     if (tile < 0) return;
-    const valid = !this.game.placementError(BLUE, tile);
     const { x, y } = this.cell(tile);
+    const valid = !this.game.placementError(BLUE, tile);
     c.save();
     c.translate(x, y);
-    c.beginPath();
-    c.roundRect(-0.48, -0.48, 0.96, 0.96, 0.09);
-    c.fillStyle = valid ? "#ffed79" : "#e8354e8f";
-    c.fill();
-    c.lineWidth = 0.11;
-    c.strokeStyle = valid ? "#604412" : "#ffc4bd";
-    c.stroke();
+    disk(
+      c,
+      0,
+      0,
+      3.3,
+      valid ? "#fff7917d" : "#dc1e3c83",
+      valid ? "#ffee74" : "#ffcaca",
+      0.19,
+    );
     if (valid) {
-      c.globalAlpha = 0.76;
-      c.scale(0.52, 0.52);
-      cannon(c, BLUE, this.tall ? -Math.PI / 2 : 0, 0);
+      c.globalAlpha = 0.85;
+      c.scale(2.2, 2.2);
+      weapon(c, this.kind, BLUE, this.tall ? -Math.PI / 2 : 0, 0);
     }
-    c.restore();
-  }
-  private base(gun: Cannon, time: number) {
-    const c = this.c,
-      game = this.game;
-    const { side } = gun;
-    const main = game.cannons.find((g) => g.side === side) === gun;
-    const dir = sweep(gun, game.ticks);
-    const p = this.screen(gun);
-    const sign = side === BLUE ? 1 : -1;
-    const crew = main ? Math.min(10, Math.ceil(game.troops[side] / 2)) : 0;
-    const rows = Math.ceil(crew / 2);
-    for (let i = 0; i < crew; i++) {
-      const u = sign * (-1.98 - 0.89 * (i % 2));
-      const v = (Math.floor(i / 2) - (rows - 1) / 2) * 0.91;
-      const col = Math.floor(gun.x + u),
-        row = Math.floor(gun.y + v);
-      if (
-        !game.map.isValidCoord(col, row) ||
-        game.map.ownerID(game.map.ref(col, row)) !== side ||
-        game.cannons.some(
-          (g) => Math.hypot(g.x - gun.x - u, g.y - gun.y - v) < 1.25,
-        )
-      )
-        continue;
-      c.save();
-      c.translate(
-        p.x + (this.tall ? v : u),
-        p.y + (this.tall ? -u : v) + 0.035 * Math.cos(time * 3 + i * 1.8),
-      );
-      soldier(c, side, 0.775, side === RED);
-      c.restore();
-    }
-    c.save();
-    c.translate(p.x, p.y);
-    const bearing = Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
-    const size = main ? 0.9 : 0.64;
-    c.scale(size, size);
-    cannon(c, side, bearing, Math.max(0, 1 - (game.ticks - gun.lastShot) / 11));
     c.restore();
   }
 
+  private base(gun: Cannon) {
+    const c = this.c;
+    const p = this.screen(gun);
+    const dir = sweep(gun, this.game.ticks);
+    const bearing =
+      gun.kind === "starburst"
+        ? this.game.ticks * 0.019
+        : Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
+    const recoil = Math.max(
+      0,
+      1 - (this.game.ticks - gun.lastShot) / (gun.kind === "cannon" ? 2 : 12),
+    );
+    c.save();
+    c.translate(p.x, p.y);
+    c.scale(2.25, 2.25);
+    weapon(c, gun.kind, gun.side, bearing, recoil);
+    const left = (gun.expires - this.game.ticks) / SERVICE;
+    c.fillStyle = "#081b36";
+    c.beginPath();
+    c.roundRect(-1, 1.16, 2, 0.32, 0.11);
+    c.fill();
+    c.fillStyle = left < 0.2 ? "#ffd94b" : "#9effc6";
+    c.fillRect(-0.91, 1.24, 1.82 * left, 0.15);
+    c.restore();
+  }
   draw(now: number) {
-    if (this.dirty || this.drawnGuns !== this.game.cannons.length)
-      this.terrain();
+    if (this.dirty) this.terrain();
     const c = this.c;
     const motion = !prefersReducedMotion();
     const time = motion ? now : 0;
@@ -351,20 +279,20 @@ export class Board {
     c.scale(this.size, this.size);
     c.lineJoin = "round";
     c.lineCap = "round";
+    c.save();
+    c.scale(SCALE, SCALE);
     // Small wakes and glints drift just beyond the shore.
     for (let i = 0; i < 410; i++) {
       const index = this.water[i];
       const x = (index % 34) - 1.5,
         y = Math.floor(index / 34) - 5;
-      if (
-        x >= 0 &&
-        x < WIDTH &&
-        y >= 0 &&
-        y < HEIGHT &&
-        this.game.map.isLand(Math.floor(x) + Math.floor(y) * WIDTH)
-      )
-        continue;
-      const p = this.screen({ x, y: y + 0.25 });
+      const col = Math.floor(x * SCALE),
+        row = Math.floor(y * SCALE);
+      const map = this.game.map;
+      if (map.isValidCoord(col, row) && map.isLand(map.ref(col, row))) continue;
+      const p = this.tall
+        ? { x: y + 0.25, y: WIDTH / SCALE - x }
+        : { x, y: y + 0.25 };
       const alpha = 0.5 + 0.5 * Math.sin(i + time * 1.45);
       c.globalAlpha = 0.08 + 0.55 * alpha;
       const left = p.x + 0.24 * Math.sin(time * 0.8 + i);
@@ -381,62 +309,103 @@ export class Board {
         c.stroke();
       }
     }
-    c.globalAlpha = 1;
+    c.restore();
+    for (const prop of this.scenery) {
+      if (
+        this.game.cannons.some(
+          (g) => Math.abs(g.x - prop.x) < 4 && Math.abs(g.y - prop.y) < 4,
+        )
+      )
+        continue;
+      const p = this.cell(prop.tile);
+      if (prop.tree) pine(c, p.x, p.y, prop.size, prop.tile % 2 === 0);
+      else rock(c, p.x, p.y, prop.size * 0.68);
+    }
     for (const t of flags) {
       const { x, y } = this.cell(t);
       c.save();
-      c.translate(x, y + 0.12);
+      c.translate(x, y + 0.3);
+      c.scale(2.4, 2.4);
       flag(c, this.game.map.ownerID(t), time + t);
       c.restore();
     }
-    for (const gun of this.game.cannons) this.base(gun, time);
-    if (this.placing || this.selectedTile >= 0) this.sites();
     for (const shot of this.game.rounds) {
       const p = this.screen(shot);
       const tail = this.screen({
-        x: shot.x - shot.dx * 0.62,
-        y: shot.y - shot.dy * 0.62,
+        x: shot.x - shot.dx * 1.24,
+        y: shot.y - shot.dy * 1.24,
       });
+      const color = shot.side === BLUE ? "#92faff" : "#ffe992";
       c.beginPath();
       c.moveTo(tail.x, tail.y);
       c.lineTo(p.x, p.y);
-      c.strokeStyle = "#fff9ae";
-      c.lineWidth = 0.16;
+      c.strokeStyle = shot.side === BLUE ? "#abffff99" : "#ffe280a8";
+      c.lineWidth = 0.47;
       c.stroke();
-      disk(c, p.x, p.y, 0.225, team[shot.side], "#061b36", 0.065);
-      disk(c, p.x - 0.065, p.y - 0.065, 0.08, "#ffffff");
+      disk(
+        c,
+        p.x,
+        p.y,
+        0.43,
+        color,
+        shot.side === BLUE ? "#0e638f" : "#aa3228",
+        0.12,
+      );
+    }
+    for (const gun of this.game.cannons) this.base(gun);
+    for (const s of this.game.shells) {
+      const t = (this.game.ticks - s.launched) / (s.lands - s.launched);
+      const height = 4 * t * (1 - t);
+      const p = this.screen({
+        x: s.origin.x + (s.target.x - s.origin.x) * t,
+        y: s.origin.y + (s.target.y - s.origin.y) * t,
+      });
+      disk(c, p.x, p.y, 1.25 - 0.4 * height, "#0819394d");
+      c.save();
+      c.translate(p.x, p.y - height * 6);
+      const r = 1.12 + 0.55 * height;
+      c.scale(r, r);
+      shell(c, s.kind, s.side, t * 6);
+      c.restore();
     }
     for (let i = this.fx.length - 1; i >= 0; i--) {
-      const f = this.fx[i],
-        t = (now - f.time) / 0.44;
+      const f = this.fx[i];
+      const big =
+        f.effect === "mortar" ||
+        f.effect === "starburst" ||
+        f.effect === "lost";
+      const t = (now - f.time) / (big ? 0.4 : 0.16);
       if (t >= 1) {
         this.fx.splice(i, 1);
         continue;
       }
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
+      const radius = f.effect === "mortar" ? MORTAR_RADIUS : big ? 3.8 : 1;
+      const color = f.side === BLUE ? "#aeffff" : "#fff59c";
       disk(
         c,
         p.x,
         p.y,
-        0.26 + t * 0.61,
-        "#ffffff26",
-        "#fff8ce",
-        0.09 * (1 - t),
+        radius * (0.48 + 0.7 * t),
+        "#f5ffff38",
+        color,
+        big ? 0.42 : 0.17,
       );
-      if (motion)
-        for (let j = 0; j < 9; j++) {
+      if (big && motion)
+        for (let j = 0; j < 16; j++) {
           const a = j * 7;
-          const r = (0.35 + t * 0.79) * (1 + 0.18 * Math.sin(j * 2));
+          const r = radius * (0.35 + t * (0.86 + 0.24 * Math.sin(j * 3)));
           disk(
             c,
             p.x + Math.cos(a) * r,
-            p.y + Math.sin(a) * r + t * t * 0.43,
-            0.09 * (1 - t),
-            j % 2 ? "#fff" : team[f.side],
+            p.y + Math.sin(a) * r + t * t,
+            0.41 * (1 - t),
+            j % 2 ? color : team[f.side],
           );
         }
     }
     c.globalAlpha = 1;
+    if (this.placing || this.selectedTile >= 0) this.sites();
   }
 }

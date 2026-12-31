@@ -1,4 +1,8 @@
-import { type Side } from "@openfront/engine-lib/colorwars/Arena";
+import {
+  BLUE,
+  type Kind,
+  type Side,
+} from "@openfront/engine-lib/colorwars/Arena";
 
 type Ctx = CanvasRenderingContext2D;
 const ink = "#132746";
@@ -270,119 +274,125 @@ export function flag(c: Ctx, owner: number, time: number) {
   c.restore();
 }
 
-export function soldier(c: Ctx, side: Side, scale: number, flip: boolean) {
+// Keep the silhouettes distinct at both board and toolbar scale.
+export function weapon(
+  c: Ctx,
+  kind: Kind,
+  side: Side,
+  bearing: number,
+  recoil: number,
+) {
+  const body = team[side],
+    shade = dark[side];
+  const glow = side === BLUE ? "#6efffa" : "#ffdc54";
   c.save();
-  c.scale(flip ? -scale : scale, scale);
-  oval(c, 0.04, 0.06, 0.36, 0.135, "#15244f60");
-  box(c, -0.23, -0.26, 0.17, 0.32, 0.07, ink);
-  box(c, 0.06, -0.26, 0.17, 0.32, 0.07, ink);
-  box(c, -0.25, -0.49, 0.52, 0.4, 0.11, team[side], ink, 0.055);
-  box(c, -0.3, -0.78, 0.65, 0.4, 0.135, "#ffcf8e", ink, 0.052);
-  box(c, -0.29, -0.7, 0.64, 0.215, 0.08, ink);
-  box(c, 0.02, -0.665, 0.055, 0.122, 0.022, "#fff");
-  box(c, 0.22, -0.665, 0.055, 0.122, 0.022, "#fff");
-  box(
-    c,
-    -0.35,
-    -1.02,
-    0.67,
-    0.38,
-    [0.26, 0.26, 0.05, 0.05],
-    team[side],
-    ink,
-    0.05,
-  );
-  box(c, -0.38, -0.805, 0.79, 0.13, 0.052, bright[side], ink, 0.045);
-  box(c, -0.165, -0.987, 0.16, 0.16, 0.06, bright[side]);
+  c.lineJoin = "round";
+  box(c, -0.97, -0.66, 2.1, 1.94, 0.32, "#08214455");
+  box(c, -0.99, -0.8, 1.98, 1.9, 0.25, "#243454", ink, 0.1);
+  box(c, -0.99, -0.99, 1.98, 1.86, 0.25, shade, ink, 0.08);
+  box(c, -0.88, -0.91, 1.76, 1.66, 0.19, body);
+  box(c, -0.76, -0.91, 1.52, 0.1, 0.05, bright[side]);
+  for (const i of [-1, 1])
+    for (const j of [-1, 1])
+      disk(c, i * 0.76, j * 0.71 - 0.06, 0.077, "#d7e3f9", ink, 0.035);
+  disk(c, 0, 0.01, 0.86, "#152948");
+  if (kind === "cannon") {
+    c.rotate(bearing);
+    c.translate(-0.11 * recoil, 0);
+    box(c, -0.79, -0.62, 1.38, 1.24, 0.34, shade, ink, 0.09);
+    const fill = c.createLinearGradient(0, -0.39, 0, 0.4);
+    fill.addColorStop(0, bright[side]);
+    fill.addColorStop(0.31, body);
+    fill.addColorStop(1, shade);
+    box(c, -0.55, -0.43, 2.09, 0.86, 0.23, fill, ink, 0.09);
+    box(c, 0.39, -0.47, 0.21, 0.94, 0.05, glow, ink, 0.045);
+    box(c, 1.1, -0.54, 0.52, 1.08, 0.1, fill, ink, 0.09);
+    box(c, 1.42, -0.41, 0.23, 0.82, 0.1, ink);
+    box(c, -0.69, -0.58, 0.34, 1.16, 0.12, glow, ink, 0.07);
+    box(c, -0.13, -0.28, 1.08, 0.1, 0.04, "#ffffffab");
+    if (recoil > 0.3)
+      poly(
+        c,
+        "#fffbc0",
+        1.58,
+        -0.18,
+        1.86,
+        -0.28,
+        1.81,
+        -0.13,
+        2.23,
+        0,
+        1.81,
+        0.13,
+        1.86,
+        0.28,
+        1.58,
+        0.18,
+      );
+  } else if (kind === "mortar") {
+    c.translate(0, recoil * 0.19);
+    oval(c, 0, 0.18, 0.81, 0.6, ink);
+    box(c, -0.76, -0.7, 1.52, 0.85, 0.14, shade, ink, 0.075);
+    oval(c, 0, -0.04, 0.76, 0.51, body);
+    oval(c, 0, -0.23, 0.78, 0.52, glow);
+    oval(c, 0, -0.39, 0.77, 0.53, shade);
+    oval(c, 0, -0.56, 0.82, 0.57, ink);
+    oval(c, 0, -0.62, 0.76, 0.5, bright[side]);
+    oval(c, 0, -0.59, 0.6, 0.38, ink);
+    oval(c, 0, -0.53, 0.45, 0.23, recoil > 0.2 ? "#ffef9f" : "#091b32");
+    box(c, -0.48, -0.04, 0.16, 0.31, 0.055, "#ffffff80");
+  } else {
+    c.rotate(bearing);
+    c.scale(1 - recoil * 0.16, 1 - recoil * 0.16);
+    for (let i = 0; i < 8; i++) {
+      c.rotate(Math.PI / 4);
+      poly(c, ink, 0.36, -0.34, 0.93, -0.27, 1.3, 0, 0.93, 0.27, 0.36, 0.34);
+      poly(
+        c,
+        "#f49b37",
+        0.55,
+        -0.23,
+        0.89,
+        -0.18,
+        1.17,
+        0,
+        0.89,
+        0.18,
+        0.55,
+        0.23,
+      );
+      poly(c, "#ffe979", 0.55, -0.23, 0.89, -0.18, 1.17, 0, 0.55, 0);
+    }
+    disk(c, 0, 0, 0.76, shade, ink, 0.07);
+    disk(c, 0, 0, 0.59, glow);
+    disk(c, 0, 0, 0.5, body);
+    disk(c, -0.04, -0.065, 0.39, shade);
+    disk(c, -0.1, -0.15, 0.25, "#fafbff");
+  }
   c.restore();
 }
-
-// Cannon sprites are drawn in local coordinates, with the muzzle along +X.
-export function cannon(c: Ctx, side: Side, bearing: number, recoil: number) {
+export function shell(
+  c: Ctx,
+  kind: "mortar" | "starburst",
+  side: Side,
+  angle: number,
+) {
+  const glow = side === BLUE ? "#70ffff" : "#ffdc66";
   c.save();
-  c.scale(1.14, 1.14);
-  const color = team[side],
-    light = bright[side],
-    shade = dark[side];
-  oval(c, 0.1, 0.22, 1.17, 1.03, "#0c294659");
-  disk(c, 0, 0.105, 1.025, ink);
-  disk(c, 0, 0, 1.005, "#49617e", ink, 0.085);
-  disk(c, 0, -0.025, 0.93, "#c6d9dc");
-  disk(c, 0, 0, 0.82, ink);
-  for (let i = 0; i < 12; i++) {
-    c.rotate(Math.PI / 6);
-    box(
-      c,
-      -0.17,
-      -0.977,
-      0.34,
-      0.157,
-      0.035,
-      i % 2 ? "#849db3" : "#edf5f6",
-      ink,
-      0.038,
-    );
+  c.rotate(angle);
+  if (kind === "starburst") {
+    for (let i = 0; i < 8; i++) {
+      c.rotate(Math.PI / 4);
+      poly(c, "#fff591", 0.5, -0.35, 1.35, 0, 0.5, 0.35);
+    }
   }
-  disk(c, 0, 0, 0.78, shade);
-  disk(c, 0, -0.045, 0.74, color);
-  disk(c, 0, -0.08, 0.65, light);
-  disk(c, 0, -0.06, 0.59, shade);
-  c.rotate(bearing);
-  c.translate(-recoil * 0.17, 0);
-  box(c, -0.24, -0.346, 1.64, 0.693, 0.12, "#18243b", ink, 0.095);
-  const metal = c.createLinearGradient(0, -0.305, 0, 0.31);
-  for (const [v, f] of [
-    [0, "#405274"],
-    [0.17, "#8fa4c2"],
-    [0.34, "#576c8e"],
-    [0.54, "#374e69"],
-    [0.72, "#25334c"],
-    [1, "#152138"],
-  ] as const)
-    metal.addColorStop(v, f);
-  box(c, -0.18, -0.305, 1.56, 0.61, 0.095, metal);
-  box(c, 0.67, -0.344, 0.15, 0.688, 0.046, light, ink, 0.048);
-  box(c, 0.695, -0.065, 0.1, 0.358, 0.02, color);
-  box(c, 1.21, -0.41, 0.42, 0.82, 0.088, metal, ink, 0.068);
-  box(c, 1.278, -0.31, 0.255, 0.077, 0.032, "#b4c6d7");
-  box(c, 1.54, -0.32, 0.13, 0.64, 0.065, "#0b1630", ink, 0.04);
-  if (recoil > 0.45) {
-    poly(
-      c,
-      "#ffe97c",
-      1.63,
-      -0.22,
-      2.03,
-      -0.43,
-      1.95,
-      -0.16,
-      2.45,
-      0,
-      1.96,
-      0.14,
-      2,
-      0.4,
-      1.63,
-      0.21,
-    );
-    disk(c, 1.78, 0, 0.19, "#fffbd4");
+  disk(c, 0, 0, 1, ink, glow, 0.14);
+  disk(c, 0, 0, 0.84, dark[side]);
+  disk(c, -0.12, -0.14, 0.7, team[side]);
+  disk(c, -0.33, -0.37, 0.25, "#fff");
+  for (let i = 0; i < 4; i++) {
+    c.rotate(Math.PI / 2);
+    disk(c, 0.66, 0, 0.12, glow);
   }
-  c.restore();
-  c.save();
-  c.scale(1.14, 1.14);
-  disk(c, 0, -0.12, 0.55, shade, ink, 0.075);
-  disk(c, 0, -0.21, 0.48, color);
-  c.beginPath();
-  c.arc(0, -0.19, 0.403, 3.45, 4.95);
-  c.strokeStyle = light;
-  c.lineWidth = 0.08;
-  c.stroke();
-  const star: number[] = [];
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5 - Math.PI / 2,
-      r = i % 2 ? 0.133 : 0.28;
-    star.push(Math.cos(a) * r, Math.sin(a) * r - 0.14);
-  }
-  poly(c, "#fffbe8", ...star);
   c.restore();
 }

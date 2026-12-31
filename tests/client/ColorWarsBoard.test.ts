@@ -30,6 +30,6 @@ it("keeps the build menu on the selected tile across portrait and landscape resi
     const home = board.anchor(arena.map.ref(5, 7));
     if (height > width * 1.1) expect(home.y).toBeGreaterThan(height / 2);
     else expect(home.x).toBeLessThan(width / 2);
-    expect(arena.count(BLUE)).toBe(1);
+    expect(arena.count(BLUE)).toBe(0);
   }
 });

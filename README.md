@@ -1,6 +1,6 @@
 # ColorWars
 
-ColorWars is a single-player cannon duel on a 377-tile island. You command blue. Take 60% of the land or hold the larger share when the clock runs out. A tie is a draw.
+ColorWars is a single-player cannon duel on a 3,393-tile island. You command blue. Take 80% of the land or hold the larger share when the clock runs out. A tie is a draw.
 
 ## Play locally
 
@@ -11,18 +11,22 @@ npm run inst
 npm run dev
 ```
 
-Open [localhost:9000](http://localhost:9000). A match starts automatically. Each team starts with one cannon that sweeps back and forth and fires on its own. No account, ad network, or multiplayer server is needed.
+Open [localhost:9000](http://localhost:9000). Both sides start with 10 troops and an empty battlefield. You can take your time choosing the first position. Your first deployment starts the clock and activates the opponent. No account, ad network, or multiplayer server is needed.
 
 ## Build and play
 
-Click or tap a blue tile and choose **Build cannon**. You can also select **Build cannon** in the toolbar or press **C** to highlight every available site, then pick one. Press **Esc** to cancel. Each new cannon starts sweeping and firing independently.
+Tap a blue tile to choose a weapon, or select a weapon in the toolbar and tap a highlighted site. Keys **1–3** select a weapon, **C** toggles placement and **Esc** cancels. Every weapon fires automatically.
 
-- Each cannon costs 8 troops. You can field up to 6, including your starter. Place their centers at least 3 tiles apart and leave one tile clear around flags.
-- You start with 12 troops and can store 20. At normal speed each side recruits 0.45 troops per second, plus 0.02 for each percentage point of land and 0.35 per flag. Firing is free.
-- Rounds cross friendly land and ricochet off the coast. The first sand or opposing tile a round touches changes color and consumes the round.
-- Capturing a cannon’s tile removes that cannon. The last cannon on a team retreats to friendly ground.
-- Choose **Single**, **Burst** or **Spread** with the buttons or keys **1–3**. All your cannons use that pattern for their next volley. Single fires steadily, Burst fires three in quick succession, and Spread sends five out in a fan with a longer reload.
-- Press **P** or use the pause button to pause or restart. **Match settings** lets you change difficulty, match length, recruitment speed and bounce limits. Choose **Practice** to play against an idle opponent.
+| Weapon    | Troops | Behavior                                                                                                                          |
+| --------- | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Cannon    | 6      | Sweeps back and forth, firing 30 pellets a second. Good for pushing a broad front.                                                |
+| Mortar    | 8      | Lobs a shell straight down its lane every 1.6 seconds. A six-tile-radius blast captures dry land and can hold an isolated patch.  |
+| Starburst | 9      | Lobs a pod toward the front. On landing it takes the center tile and splits into 36 smaller balls that scatter in all directions. |
+
+- Pellets and Starburst fragments cross friendly land, ricochet off the coast, and vanish when they take their first neutral or enemy tile.
+- Deploy up to six weapons, at least seven tiles apart and clear of flags. Each lasts 24 seconds, indicated by a green bar. Capturing the center tile destroys a weapon immediately. You can rebuild even after losing your last weapon.
+- You can store 20 troops. At the normal recruitment rate, each side gets one troop per second and an extra 0.08 per flag. The trailing side gains 0.04 troops per second for each percentage point of territory it trails by, up to an extra 0.85 per second.
+- Matches last 90 seconds by default. Press **P** or use the pause button to pause or restart. **Match settings** lets you change difficulty, length, recruitment speed and bounce limits. Choose **Practice** for an idle opponent.
 
 ## Development
 
