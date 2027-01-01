@@ -16,9 +16,11 @@ import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { weapon, shell, disk, pine, rock } from "./Art";
 import { IslandView } from "./IslandView";
+import { prepareSheets } from "./Miniatures";
 import { team, pellet } from "./Palette";
 import type { Style } from "./Style";
 import { drawTileFlip } from "./TileFlip";
+import { TileSprites } from "./TileSprites";
 
 const shades = [
   ["#ebce88", "#f5d995", "#f0d18b", "#f4d591", "#eccc80"],
@@ -42,13 +44,16 @@ export class Board {
   private readonly flips = new Map<number, Flip>();
   private readonly placed = new WeakMap<Cannon, number>();
   private readonly shots = new Map<Side, HTMLCanvasElement>();
+  private readonly props = new Map<string, HTMLCanvasElement>();
   private size = 1;
-  private detail: "small" | "large" = "large";
+  private detail: "small" | "large" | "crowd" = "large";
   private scale = 1;
   private ox = 0;
   private oy = 0;
   private tall = false;
   private view!: IslandView;
+  private tiles?: TileSprites;
+  private lastDraw = -1;
   private dirty = true;
   private w = 0;
   private h = 0;
@@ -109,7 +114,12 @@ export class Board {
     this.tall = height > width * 1.1;
     this.view = new IslandView(this.cols, this.rows, this.tall);
     this.size = Math.min(width / this.view.width, height / this.view.height);
-    this.detail = this.size < 12 ? "small" : "large";
+    this.detail =
+      this.game.players.length >= 5
+        ? "crowd"
+        : this.size < 12
+          ? "small"
+          : "large";
     this.ox = (width - (this.tall ? this.rows : this.cols) * this.size) / 2;
     this.oy = height / 2 - this.view.offsetY * this.size;
     this.dirty = true;
@@ -141,6 +151,10 @@ export class Board {
   }
 
   private terrain() {
+    this.tiles =
+      this.detail === "crowd"
+        ? new TileSprites(shades, this.view, this.cols / 2, this.rows / 2)
+        : undefined;
     const c = this.cache.getContext("2d")!;
     c.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     const water = c.createRadialGradient(
@@ -191,6 +205,11 @@ export class Board {
   private paint(c: CanvasRenderingContext2D, t: number) {
     c.save();
     this.view.flatten(c, this.cell(t));
+    if (this.tiles) {
+      this.tiles.paint(c, this.game.map.ownerID(t), this.tint[t]);
+      c.restore();
+      return;
+    }
     c.fillStyle = shades[this.game.map.ownerID(t)][this.tint[t]];
     c.fillRect(-0.517, -0.517, 1.034, 1.034);
     // Light the upper bevel and recess the two lower edges. Only the
@@ -205,6 +224,7 @@ export class Board {
     c.restore();
   }
   record(now: number) {
+    this.lastDraw = -1;
     for (const hit of this.game.impacts) {
       if (hit.effect !== "hit") this.fx.push({ ...hit, time: now });
     }
@@ -244,6 +264,17 @@ export class Board {
       const t = Math.max(0, (now - flip.start) / FLIP_SECONDS);
       if (t >= 1) {
         this.flips.delete(tile);
+        continue;
+      }
+      if (this.tiles) {
+        this.tiles.flip(
+          c,
+          this.cell(tile),
+          t,
+          flip.from,
+          flip.to,
+          this.tint[tile],
+        );
         continue;
       }
       const map = this.game.map;
@@ -427,9 +458,29 @@ export class Board {
     return sprite;
   }
 
+  private scenerySprite(tree: boolean, blue: boolean) {
+    const key = tree ? (blue ? "blue" : "green") : "rock";
+    let sprite = this.props.get(key);
+    if (!sprite) {
+      sprite = document.createElement("canvas");
+      sprite.width = 96;
+      sprite.height = 120;
+      const c = sprite.getContext("2d")!;
+      if (tree) pine(c, 48, 96, 80, blue);
+      else rock(c, 48, 96, 80);
+      this.props.set(key, sprite);
+    }
+    return sprite;
+  }
+
   draw(now: number) {
     // A hidden or not-yet-laid-out canvas cannot be a drawImage source.
     if (!this.cache.width || !this.cache.height) return;
+    // High refresh rate displays can request several draws of the exact
+    // same simulation tick. Save that time for the next new frame.
+    if (!this.dirty && now === this.lastDraw) return;
+    this.lastDraw = now;
+    prepareSheets(this.detail === "crowd" ? this.style : undefined);
     if (this.dirty) this.terrain();
     const c = this.c;
     const motion = !prefersReducedMotion();
@@ -479,9 +530,14 @@ export class Board {
       )
         continue;
       const p = this.cell(prop.tile);
-      if (prop.tree)
-        pine(c, p.x, p.y, prop.size * p.scale, prop.tile % 2 === 0);
-      else rock(c, p.x, p.y, prop.size * 0.68 * p.scale);
+      const s = prop.size * p.scale * (prop.tree ? 1 : 0.68);
+      c.drawImage(
+        this.scenerySprite(prop.tree, prop.tile % 2 === 0),
+        p.x - 0.6 * s,
+        p.y - 1.2 * s,
+        1.2 * s,
+        1.5 * s,
+      );
     }
     for (const shot of this.game.rounds) {
       const floor = this.screen(shot);

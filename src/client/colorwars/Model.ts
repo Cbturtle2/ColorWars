@@ -1,5 +1,3 @@
-import type { Style } from "./Style";
-
 export const paints = [
   "team",
   "shade",
@@ -32,7 +30,6 @@ export class Model {
   private readonly scale: number;
   constructor(
     readonly size: number,
-    readonly style: Style,
     yaw: number,
   ) {
     this.depth = new Float32Array(size * size).fill(-Infinity);
@@ -125,10 +122,7 @@ export class Model {
       h = height / 2;
     const c = Math.cos(yaw),
       s = Math.sin(yaw);
-    const b =
-      this.style === "block"
-        ? 0
-        : Math.min(w, d, h, bevel * (this.style === "clay" ? 1.75 : 1));
+    const b = Math.min(w, d, h, bevel * 1.75);
     const ring = (v: number, inset: number) => {
       const point = (a: number, t: number) =>
         this.project(x + a * c - t * s, y + a * s + t * c, z + v);
@@ -166,51 +160,6 @@ export class Model {
     ry = rx,
     rz = rx,
   ) {
-    if (this.style === "block") {
-      for (let i = -2; i <= 2; i++) {
-        const width = i === 0 ? 2 : Math.abs(i) === 2 ? 1.02 : 1.64;
-        this.box(
-          paint,
-          x,
-          y,
-          z + rz * 0.4 * i,
-          rx * width,
-          ry * width,
-          rz * 0.41,
-          0,
-        );
-      }
-      return;
-    }
-    if (this.style === "facet") {
-      let prev: Vertex[] = [];
-      for (let j = 0; j <= 5; j++) {
-        const theta = (Math.PI * j) / 5;
-        const ring: Vertex[] = [];
-        for (let i = 0; i < 8; i++) {
-          const phi = (tau * (i + 0.5 * (j % 2))) / 8;
-          ring.push(
-            this.project(
-              x + rx * Math.sin(theta) * Math.cos(phi),
-              y + ry * Math.sin(theta) * Math.sin(phi),
-              z + rz * Math.cos(theta),
-            ),
-          );
-        }
-        if (j)
-          for (let i = 0; i < 8; i++) {
-            const k = (i + 1) % 8;
-            const a = prev[i],
-              b = prev[k],
-              c = ring[i],
-              d = ring[k];
-            this.polygon(paint, [a, b, j % 2 ? c : d]);
-            this.polygon(paint, [c, d, j % 2 ? b : a]);
-          }
-        prev = ring;
-      }
-      return;
-    }
     // An analytic ellipsoid avoids tessellation on curved helmets and eyes.
     const [cx, cy, cz] = this.project(x, y, z);
     const n = this.size,
@@ -270,18 +219,11 @@ export class Model {
       by = (ax * dz) / len,
       bz = -radial / len;
     const count =
-      this.style === "block"
-        ? 4
-        : sides ||
-          (this.style === "facet"
-            ? 7
-            : Math.min(
-                36,
-                Math.max(
-                  10,
-                  Math.ceil((Math.max(radius, endRadius) * this.size) / 4),
-                ),
-              ));
+      sides ||
+      Math.min(
+        36,
+        Math.max(10, Math.ceil((Math.max(radius, endRadius) * this.size) / 4)),
+      );
     const ring = (p: Vertex, r: number) => {
       const points: Vertex[] = [];
       for (let i = 0; i < count; i++) {

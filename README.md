@@ -46,7 +46,9 @@ Choose a card or press its key, then click or tap blue land. The Cannon starts s
 
 ## Art styles
 
-**Soft Clay** is the default. Open [Art style](http://localhost:9000/?styles=1) or click the palette in the top bar to compare ten sets of five custom 3D models. The match pauses while you preview. **Apply style** updates the battlefield and build cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
+Open [Art style](http://localhost:9000/?styles=1) or click the palette in the top bar to try ten sets of hand-shaped 3D clay models. **Soft Clay** is the default. The other sets are Dino Park, Sugar Rush, Coral Reef, Space Age, Flower Patch, Windup Toys, Spooky Hollow, Storybook and Snow Day.
+
+Each set has its own Cannon, Mortar, Starburst, Shotgun and Generator. The match pauses while you preview. **Apply style** updates the battlefield and build cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
 
 ## Development
 
@@ -55,6 +57,8 @@ Choose a card or press its key, then click or tap blue land. The Cannon starts s
 - Run `npm run build` to generate the static site in `static/`, then `npm run preview` to try that build locally.
 
 [The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) projects the island, flipping tiles and projectiles in perspective. The [miniature renderer](src/client/colorwars/Miniatures.ts) builds weapons and Generators from 3D geometry, shades their visible surfaces and caches poses for use on canvas. Styles change only the visuals.
+
+For five to eight players, a [background worker](src/client/colorwars/ClaySheets.worker.ts) renders the clay poses in every team color. The board also reuses animated tile frames. The simulation checks cached shot paths against ownership changes before assigning new targets. Firing rates, collisions and build rules stay the same at every player count.
 
 The original multiplayer code remains in the repository for reference. The ColorWars entry point does not load it. The static build includes only the assets in `public/` and the imported client modules.
 

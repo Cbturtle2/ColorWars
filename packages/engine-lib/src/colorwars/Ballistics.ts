@@ -44,12 +44,18 @@ export function travel(
   onBank?: (at: Point) => void,
   stopsAt?: (tile: number) => boolean,
 ): number | null {
+  const width = map.width(),
+    height = map.height();
   const land = (x: number, y: number) =>
-    map.isValidCoord(x, y) && map.isLand(map.ref(x, y));
+    x >= 0 && x < width && y >= 0 && y < height && map.isLand(y * width + x);
+  const here = shot.row * width + shot.col;
+  if (
+    distance > 0 &&
+    (stopsAt ? stopsAt(here) : map.ownerID(here) !== shot.side)
+  )
+    return here;
   while (distance > 0) {
     const { col, row, dx, dy } = shot;
-    const here = map.ref(col, row);
-    if (stopsAt ? stopsAt(here) : map.ownerID(here) !== shot.side) return here;
     const sx = Math.sign(dx),
       sy = Math.sign(dy);
     const tx = dx === 0 ? Infinity : (col + Number(dx > 0) - shot.x) / dx;
@@ -77,10 +83,51 @@ export function travel(
     }
     if (crossesX && !wallX) shot.col += sx;
     if (crossesY && !wallY) shot.row += sy;
-    const next = map.ref(shot.col, shot.row);
+    const next = shot.row * width + shot.col;
     if (stopsAt ? stopsAt(next) : map.ownerID(next) !== shot.side) return next;
   }
   return null;
+}
+
+// Both endpoints of an aim probe are tile centers and it never banks.
+// Compare the next vertical and horizontal crossings as integer multiples
+// of half a tile. At exact corners both side tiles must also be dry.
+export function clearLine(
+  map: GameMapImpl,
+  side: Side,
+  from: Point,
+  to: Point,
+  incoming?: ReadonlySet<number>,
+  blocked?: (tile: number) => boolean,
+) {
+  const dx = Math.floor(to.x) - Math.floor(from.x),
+    dy = Math.floor(to.y) - Math.floor(from.y);
+  const width = map.width();
+  const sx = Math.sign(dx),
+    sy = Math.sign(dy) * width;
+  const ax = Math.abs(dx),
+    ay = Math.abs(dy);
+  const end = Math.floor(to.y) * width + Math.floor(to.x);
+  let tile = Math.floor(from.y) * width + Math.floor(from.x);
+  let error = ay - ax;
+  while (tile !== end) {
+    if (error === 0) {
+      if (!map.isLand(tile + sx) || !map.isLand(tile + sy)) return false;
+      tile += sx + sy;
+      error += 2 * (ay - ax);
+    } else if (error < 0) {
+      tile += sx;
+      error += 2 * ay;
+    } else {
+      tile += sy;
+      error -= 2 * ax;
+    }
+    if (!map.isLand(tile) || blocked?.(tile)) return false;
+    // A pellet stops at the first hostile tile. Aiming beyond a reserved
+    // tile cannot give a different hit.
+    if (incoming && map.ownerID(tile) !== side) return !incoming.has(tile);
+  }
+  return true;
 }
 
 // Search outward from a tile center. A single contested tile can fall

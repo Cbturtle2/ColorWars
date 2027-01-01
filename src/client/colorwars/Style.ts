@@ -1,13 +1,13 @@
 export const styles = [
-  "arcade",
-  "comic",
-  "block",
-  "facet",
-  "neon",
-  "steel",
   "clay",
-  "pixel",
-  "wood",
-  "ink",
+  "dinos",
+  "bakery",
+  "reef",
+  "orbit",
+  "garden",
+  "workshop",
+  "spooky",
+  "castle",
+  "winter",
 ] as const;
 export type Style = (typeof styles)[number];

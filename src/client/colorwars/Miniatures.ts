@@ -1,59 +1,90 @@
 import type { Kind, Side } from "@openfront/engine-lib/colorwars/Arena";
-import { arcadeModel } from "./ArcadeModels";
-import { blockModel } from "./BlockModels";
-import { clayModel } from "./ClayModels";
-import { comicModel } from "./ComicModels";
-import { facetModel } from "./FacetModels";
-import { inkModel } from "./InkModels";
-import { shade } from "./Materials";
-import { Model, rise } from "./Model";
-import { neonModel } from "./NeonModels";
-import { pixelModel } from "./PixelModels";
-import { steelModel } from "./SteelModels";
+import { miniature, poses, spriteSize, type Sheet } from "./ClayPoses";
+import { rise } from "./Model";
 import type { Style } from "./Style";
-import { woodModel } from "./WoodModels";
-
-const models = {
-  arcade: arcadeModel,
-  block: blockModel,
-  clay: clayModel,
-  comic: comicModel,
-  facet: facetModel,
-  ink: inkModel,
-  neon: neonModel,
-  pixel: pixelModel,
-  steel: steelModel,
-  wood: woodModel,
-} satisfies Record<Style, typeof arcadeModel>;
+export { miniature } from "./ClayPoses";
 
 const tau = 2 * Math.PI;
+const sheets = new Map<Kind, ImageBitmap[]>();
+let activeStyle: Style | undefined;
+let renderer: Worker | undefined;
 
-export function miniature(
+export function prepareSheets(style?: Style) {
+  if (style === activeStyle) return;
+  activeStyle = style;
+  renderer?.terminate();
+  renderer = undefined;
+  for (const list of sheets.values()) for (const bitmap of list) bitmap.close();
+  sheets.clear();
+  if (
+    !style ||
+    typeof Worker === "undefined" ||
+    typeof OffscreenCanvas === "undefined"
+  )
+    return;
+  try {
+    const worker = new Worker(
+      new URL("./ClaySheets.worker.ts", import.meta.url),
+      { type: "module" },
+    );
+    renderer = worker;
+    const stop = () => {
+      worker.terminate();
+      if (renderer === worker) renderer = undefined;
+    };
+    worker.onerror = stop;
+    worker.onmessage = ({ data }: MessageEvent<Sheet | null>) => {
+      if (!data) {
+        stop();
+        return;
+      }
+      const { kind, bitmap, kick } = data;
+      if (worker !== renderer) {
+        bitmap.close();
+        return;
+      }
+      const list = sheets.get(kind) ?? [];
+      list[kick] = bitmap;
+      sheets.set(kind, list);
+    };
+    worker.postMessage(style);
+  } catch {
+    // Workers can be disabled by the browser. The local sprite cache
+    // below still draws every model in that case.
+    renderer?.terminate();
+    renderer = undefined;
+  }
+}
+
+// Cards, duels and the fallback during worker startup use a bounded cache.
+const sprites = new Map<string, HTMLCanvasElement>();
+export type Detail = "card" | "large" | "small" | "crowd";
+const resolution = { card: 216, large: 144, small: 88, crowd: 72 };
+const turn = (angle: number, frames: number) =>
+  ((Math.round((angle / tau) * frames) % frames) + frames) % frames;
+
+function spriteFor(
   kind: Kind,
   side: Side,
   style: Style,
-  n: number,
-  bearing: number,
+  size: number,
+  angle: number,
   recoil: number,
 ) {
-  const yaw =
-    kind === "generator" || kind === "mortar"
-      ? -0.38
-      : kind === "starburst"
-        ? -0.18
-        : Math.atan2(Math.sin(bearing) / rise, Math.cos(bearing)) - Math.PI / 2;
-  const model = new Model(n, style, yaw);
-  models[style](model, kind, bearing, recoil);
-  return shade(model, side);
+  const key = [style, kind, side, size, angle, recoil].join("/");
+  let sprite = sprites.get(key);
+  if (!sprite) {
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = size;
+    const ctx = sprite.getContext("2d")!;
+    const img = ctx.createImageData(size, size);
+    img.data.set(miniature(kind, side, style, size, angle, recoil));
+    ctx.putImageData(img, 0, 0);
+    if (sprites.size >= 640) sprites.delete(sprites.keys().next().value!);
+  } else sprites.delete(key);
+  sprites.set(key, sprite);
+  return sprite;
 }
-
-// Cache poses rather than drawing every mesh every frame. All teams use
-// the same pose increments. A cap bounds memory across style changes.
-const sprites = new Map<string, HTMLCanvasElement>();
-export type Detail = "card" | "large" | "small";
-const resolution = { card: 216, large: 144, small: 88 };
-const turn = (angle: number, frames: number) =>
-  ((Math.round((angle / tau) * frames) % frames) + frames) % frames;
 
 export function drawModel(
   c: CanvasRenderingContext2D,
@@ -64,61 +95,53 @@ export function drawModel(
   recoil: number,
   detail: Detail,
 ) {
-  const size = style === "pixel" ? 40 : resolution[detail];
   const turret = kind === "cannon" || kind === "shotgun";
-  const angles = turret ? 72 : kind === "starburst" ? 60 : 1;
-  // A five-point star repeats after a fifth of a turn.
+  const crowd = detail === "crowd" && activeStyle === style;
+  const { angles, kicks } = poses[kind];
   const yaw =
     kind === "starburst"
-      ? turn(bearing, angles) % (angles / 5)
-      : turn(bearing, angles);
-  const kick =
-    kind === "generator"
-      ? 0
-      : kind === "cannon"
-        ? Number(recoil > 0.5)
-        : Math.round(recoil * 4);
-  const key = [style, kind, side, size, yaw, kick].join("/");
-  let sprite = sprites.get(key);
-  if (!sprite) {
-    sprite = document.createElement("canvas");
-    sprite.width = sprite.height = size;
-    const ctx = sprite.getContext("2d")!;
-    const img = ctx.createImageData(size, size);
-    img.data.set(
-      miniature(
-        kind,
-        side,
-        style,
-        size,
-        (yaw * tau) / angles,
-        kick / (kind === "cannon" ? 1 : 4),
-      ),
-    );
-    ctx.putImageData(img, 0, 0);
-    if (sprites.size >= 640) sprites.delete(sprites.keys().next().value!);
-  } else sprites.delete(key);
-  sprites.set(key, sprite);
-  c.save();
-  if (style === "pixel") c.imageSmoothingEnabled = false;
-  if (style === "neon") {
-    c.shadowBlur = detail === "card" ? 5 : 2;
-    c.shadowColor = "#89edff";
-  }
-  // Put the muzzle flare behind the barrel when it faces away.
+      ? turn(bearing, 60) % 12
+      : turret
+        ? turn(bearing, crowd ? angles : 72)
+        : 0;
+  const kick = Math.round(recoil * (kicks - 1));
+  const strip = crowd ? sheets.get(kind)?.[kick] : undefined;
   const flare = turret && recoil > 0.35;
-  const burst = () => {
-    if (kind === "shotgun") {
-      for (const offset of [-0.22, 0, 0.22]) flash(c, bearing + offset, recoil);
-    } else flash(c, bearing, recoil);
-  };
-  if (flare && Math.sin(bearing) < 0) burst();
-  c.drawImage(sprite, -1.5, -1.5, 3, 3);
-  if (flare && Math.sin(bearing) >= 0) burst();
-  c.restore();
+  if (flare && Math.sin(bearing) < 0) flash(c, kind, bearing, recoil);
+  if (strip) {
+    const n = spriteSize;
+    c.drawImage(strip, (side - 1) * n, yaw * n, n, n, -1.5, -1.5, 3, 3);
+  } else {
+    // A quick first pose keeps freshly placed structures visible while
+    // their full-resolution angles are being shaded in the background.
+    const waiting = crowd && renderer;
+    const size = waiting ? 40 : resolution[detail];
+    const frames =
+      kind === "starburst" ? 60 : turret ? (crowd ? angles : 72) : 1;
+    const sprite = spriteFor(
+      kind,
+      side,
+      style,
+      size,
+      (yaw * tau) / frames,
+      kick / Math.max(1, kicks - 1),
+    );
+    c.drawImage(sprite, -1.5, -1.5, 3, 3);
+  }
+  if (flare && Math.sin(bearing) >= 0) flash(c, kind, bearing, recoil);
 }
 
-function flash(c: CanvasRenderingContext2D, angle: number, recoil: number) {
+function flash(
+  c: CanvasRenderingContext2D,
+  kind: Kind,
+  angle: number,
+  recoil: number,
+) {
+  if (kind === "shotgun") {
+    for (const offset of [-0.22, 0, 0.22]) spark(c, angle + offset, recoil);
+  } else spark(c, angle, recoil);
+}
+function spark(c: CanvasRenderingContext2D, angle: number, recoil: number) {
   const length = 1 / Math.hypot(Math.cos(angle), Math.sin(angle) / rise);
   c.save();
   c.translate(0, -0.37);

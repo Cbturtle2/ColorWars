@@ -20,6 +20,7 @@ import {
   EXPIRED,
   type Kind,
 } from "@openfront/engine-lib/colorwars/Arena";
+import { clearLine } from "@openfront/engine-lib/colorwars/Ballistics";
 import { GameMapImpl } from "@openfront/engine-lib/game/GameMapImpl";
 import { LAND_BIT } from "@openfront/engine-lib/mapgen/TerrainBytes";
 import { describe, expect, it } from "vitest";
@@ -151,6 +152,20 @@ describe("ColorWars deployment", () => {
     expect(gun.hp).toBe(MAX_HP);
     if (weapons[kind].interval) expect(gun.lastShot).toBeGreaterThan(24 * FPS);
     expect(a.energy[BLUE]).toBe(CAPACITY);
+  });
+  it("keeps overlapping placement exclusions until both structures fall", () => {
+    const a = practice("generator");
+    a.energy[BLUE] = CAPACITY;
+    expect(a.build(BLUE, a.map.ref(24, 22), "generator")).toBe(true);
+    const middle = a.map.ref(20, 22);
+    expect(a.placementError(BLUE, middle)).toBe("tooClose");
+    a.rounds.push(launch(RED, straight, home));
+    a.step();
+    expect(a.placementError(BLUE, middle)).toBe("tooClose");
+    expect(a.placementError(BLUE, a.map.ref(15, 22))).toBeNull();
+    a.rounds.push(launch(RED, straight, { x: 24.5, y: 22.5 }));
+    a.step();
+    expect(a.placementError(BLUE, middle)).toBeNull();
   });
   it("chips health on the casing and clears the site at zero without needing to capture the center", () => {
     const a = practice();
@@ -353,6 +368,56 @@ describe("Automatic weapons", () => {
 describe("Coordinated cannon fire", () => {
   const hits = (a: Arena) =>
     a.rounds.map((shot) => travel(a.map, { ...shot }, Infinity, a.rules.banks));
+  it("refreshes a reservation after a tile changes hands twice in a tick", () => {
+    const a = practice();
+    a.energy[BLUE] = CAPACITY;
+    expect(a.build(BLUE, a.map.ref(24, 22), "cannon")).toBe(true);
+    a.cannons[1].nextVolley = 7;
+    const pocket = { x: 29.5, y: 22.5 };
+    a.rounds.push(launch(RED, straight, pocket));
+    advance(a, 5);
+    const through = launch(BLUE, straight, pocket);
+    a.rounds.push(
+      launch(BLUE, straight, pocket),
+      through,
+      launch(RED, straight, pocket),
+    );
+    a.step();
+    expect(through.col).toBe(30);
+    expect(a.map.ownerID(a.map.ref(29, 22))).toBe(RED);
+    a.step();
+    expect(hits(a)).toContain(a.map.ref(29, 22));
+    expect(a.cannons[1].lastShot).toBe(7);
+  });
+  it("matches exact projectile travel on sight lines across every coastline", () => {
+    for (let id = 1; id < mapNames.length; id++) {
+      const a = new Arena({ ...defaultRules, map: id }, 68);
+      const { map } = a;
+      const point = (t: number) => ({ x: map.x(t) + 0.5, y: map.y(t) + 0.5 });
+      const start = point(owned(a));
+      const reserved = new Set<number>();
+      for (let i = 0; i < a.tileCount; i += 2) reserved.add(i);
+      for (let t = 0; t < a.tileCount; t += 3) {
+        if (!map.isLand(t) || map.ownerID(t) === BLUE) continue;
+        const end = point(t),
+          delta = { x: end.x - start.x, y: end.y - start.y };
+        const range = Math.sqrt(delta.x * delta.x + delta.y * delta.y);
+        const hit = travel(map, launch(BLUE, delta, start), range, 0);
+        const coast = travel(
+          map,
+          launch(BLUE, delta, start),
+          range,
+          0,
+          undefined,
+          () => false,
+        );
+        expect(clearLine(map, BLUE, start, end)).toBe(coast === null);
+        expect(clearLine(map, BLUE, start, end, reserved)).toBe(
+          hit === null || (hit !== EXPIRED && !reserved.has(hit)),
+        );
+      }
+    }
+  });
   it("reserves the whole Shotgun fan for other friendly cannons", () => {
     const a = practice("shotgun");
     a.energy[BLUE] = CAPACITY;

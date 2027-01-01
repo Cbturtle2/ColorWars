@@ -40,12 +40,7 @@ function icon(size: number) {
 
 function savedStyle(): Style {
   try {
-    let saved = localStorage.getItem(preference);
-    if (!saved) {
-      // Preserve earlier style choices, except the previous default.
-      saved = localStorage.getItem("colorwars.style");
-      if (saved === "arcade") return "clay";
-    }
+    const saved = localStorage.getItem(preference);
     return styles.find((style) => style === saved) ?? "clay";
   } catch {
     return "clay";

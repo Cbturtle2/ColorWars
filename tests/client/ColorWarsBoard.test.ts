@@ -19,8 +19,14 @@ import {
   vi,
 } from "vitest";
 import { Board } from "../../src/client/colorwars/Board";
+import { sculpt, spriteSize } from "../../src/client/colorwars/ClayPoses";
 import { IslandView } from "../../src/client/colorwars/IslandView";
-import { miniature } from "../../src/client/colorwars/Miniatures";
+import { shade } from "../../src/client/colorwars/Materials";
+import {
+  drawModel,
+  miniature,
+  prepareSheets,
+} from "../../src/client/colorwars/Miniatures";
 import { Model } from "../../src/client/colorwars/Model";
 import { team } from "../../src/client/colorwars/Palette";
 import { styles } from "../../src/client/colorwars/Style";
@@ -28,7 +34,7 @@ import { StylePicker } from "../../src/client/colorwars/StylePicker";
 
 describe("3D miniatures", () => {
   it("keeps the closest surface visible regardless of draw order", () => {
-    const model = new Model(48, "arcade", 0);
+    const model = new Model(48, 0);
     model.ball("team", 0, 0, 0.88, 0.5);
     const center = 24 * 48 + 24;
     const depth = model.depth[center];
@@ -41,6 +47,74 @@ describe("3D miniatures", () => {
     expect(model.material[center]).not.toBe(paint);
   });
 
+  it("shares lighting across all eight teams without changing their pixels", () => {
+    const n = 32;
+    const sides = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+    const model = sculpt("shotgun", "dinos", n, 0.7, 0.5);
+    const packed = shade(model, sides);
+    for (const [col, side] of sides.entries()) {
+      const single = miniature("shotgun", side, "dinos", n, 0.7, 0.5);
+      for (let y = 0; y < n; y++) {
+        const start = (y * sides.length + col) * n * 4;
+        expect(packed.subarray(start, start + n * 4)).toEqual(
+          single.subarray(y * n * 4, (y + 1) * n * 4),
+        );
+      }
+    }
+  });
+  it("uses packed poses and releases the previous set when switching styles", () => {
+    const bitmap = { close: vi.fn() };
+    const workers: FakeWorker[] = [];
+    class FakeWorker {
+      onmessage!: (e: { data: unknown }) => void;
+      terminate = vi.fn();
+      postMessage = vi.fn();
+      constructor() {
+        workers.push(this);
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    try {
+      prepareSheets("winter");
+      prepareSheets("winter");
+      expect(workers).toHaveLength(1);
+      expect(workers[0].postMessage).toHaveBeenCalledWith("winter");
+      workers[0].onmessage({ data: { kind: "cannon", kick: 0, bitmap } });
+      const drawImage = vi.fn();
+      drawModel(
+        { drawImage } as unknown as CanvasRenderingContext2D,
+        "cannon",
+        8,
+        "winter",
+        Math.PI / 2,
+        0,
+        "crowd",
+      );
+      expect(drawImage).toHaveBeenCalledWith(
+        bitmap,
+        spriteSize * 7,
+        spriteSize * 12,
+        spriteSize,
+        spriteSize,
+        -1.5,
+        -1.5,
+        3,
+        3,
+      );
+      prepareSheets("garden");
+      expect(workers[0].terminate).toHaveBeenCalled();
+      expect(bitmap.close).toHaveBeenCalledOnce();
+      const stale = { close: vi.fn() };
+      workers[0].onmessage({
+        data: { kind: "cannon", kick: 1, bitmap: stale },
+      });
+      expect(stale.close).toHaveBeenCalledOnce();
+    } finally {
+      prepareSheets();
+      vi.unstubAllGlobals();
+    }
+  });
   it.each(kinds)("renders %s with team markings in every style", (kind) => {
     const size = 64;
     for (const style of styles) {
@@ -323,7 +397,7 @@ describe("ColorWars controls", () => {
     expect(modal.open).toBe(false);
     click("styles");
     expect(card("clay").getAttribute("aria-pressed")).toBe("true");
-    card("arcade").click();
+    card("bakery").click();
     modal.dispatchEvent(new Event("cancel", { cancelable: true }));
     expect(modal.open).toBe(false);
     expect(storage.setItem).not.toHaveBeenCalled();
@@ -340,42 +414,54 @@ describe("ColorWars controls", () => {
     key("5");
     clickTile(15);
     click("styles");
-    card("neon").click();
+    card("reef").click();
     const paint = vi.mocked(art.weapon);
     paint.mockClear();
     click("primary");
     expect(modal.open).toBe(false);
     expect(storage.setItem).toHaveBeenLastCalledWith(
       "colorwars.structureStyle",
-      "neon",
+      "reef",
     );
     expect(paint.mock.calls.map((args) => [args[1], args[5]])).toEqual(
-      kinds.map((kind) => [kind, "neon"]),
+      kinds.map((kind) => [kind, "reef"]),
     );
     frame(performance.now());
     expect(game).toBe(match);
-    expect(renderedStyle).toBe("neon");
+    expect(renderedStyle).toBe("reef");
     expect(selected()?.textContent).toContain("Generator");
     click("settings");
     expect(el("stylePicker").hidden).toBe(true);
     click("primary");
     frame(performance.now());
     expect(game).not.toBe(match);
-    expect(renderedStyle).toBe("neon");
+    expect(renderedStyle).toBe("reef");
     click("styles");
-    expect(card("neon").getAttribute("aria-pressed")).toBe("true");
+    expect(card("reef").getAttribute("aria-pressed")).toBe("true");
     card("clay").click();
     click("primary");
   });
 
   it("validates saved styles and tolerates blocked browser storage", () => {
     const picker = () => new StylePicker((key) => key);
-    storage.getItem.mockReturnValueOnce(null).mockReturnValueOnce("wood");
-    expect(picker().current).toBe("wood");
-    storage.getItem.mockReturnValueOnce(null).mockReturnValueOnce("arcade");
-    expect(picker().current).toBe("clay");
-    storage.getItem.mockReturnValueOnce("arcade");
-    expect(picker().current).toBe("arcade");
+    for (const removed of [
+      "arcade",
+      "wood",
+      "neon",
+      "steel",
+      "comic",
+      "block",
+      "facet",
+      "ink",
+      "pixel",
+    ]) {
+      storage.getItem.mockReturnValueOnce(removed);
+      expect(picker().current).toBe("clay");
+    }
+    for (const style of styles) {
+      storage.getItem.mockReturnValueOnce(style);
+      expect(picker().current).toBe(style);
+    }
     storage.getItem.mockReturnValueOnce("unknown");
     expect(picker().current).toBe("clay");
     const blocked = () => {
@@ -385,12 +471,12 @@ describe("ColorWars controls", () => {
     expect(picker().current).toBe("clay");
     storage.setItem.mockImplementationOnce(blocked);
     click("styles");
-    card("ink").click();
+    card("orbit").click();
     click("primary");
     frame(performance.now());
-    expect(renderedStyle).toBe("ink");
+    expect(renderedStyle).toBe("orbit");
     click("styles");
-    expect(card("ink").getAttribute("aria-pressed")).toBe("true");
+    expect(card("orbit").getAttribute("aria-pressed")).toBe("true");
     card("clay").click();
     click("primary");
   });

@@ -6,6 +6,7 @@ import {
   EXPIRED,
   launch,
   travel,
+  clearLine,
   front,
   turn,
   direction,
@@ -144,6 +145,12 @@ export class Arena {
   private readonly neighbors: number[] = [];
   private readonly adjacentTiles: number[] = [];
   private plannedAt = -1;
+  private readonly predictions = new WeakMap<
+    Round,
+    { path: number[]; hit: number; tick: number }
+  >();
+  private readonly lastChange: Uint32Array;
+  private readonly occupied: Uint8Array;
   private readonly footprints: (Cannon | undefined)[];
   ticks = 0;
   result: Result | null = null;
@@ -158,6 +165,8 @@ export class Arena {
     this.map = makeIsland(rules.players, this.mapId, seed);
     this.tileCount = this.map.width() * this.map.height();
     this.footprints = new Array(this.tileCount);
+    this.occupied = new Uint8Array(this.tileCount);
+    this.lastChange = new Uint32Array(this.tileCount);
     this.players = sides.slice(0, rules.players);
     this.land = new Array<number>(rules.players + 1).fill(0);
     this.energy = [0, ...this.players.map(() => 10)];
@@ -233,16 +242,7 @@ export class Arena {
     )
       return "ownLand";
 
-    const col = this.map.x(tile),
-      row = this.map.y(tile);
-    const x = col + 0.5,
-      y = row + 0.5;
-    if (
-      this.cannons.some(
-        (g) => (x - g.x) * (x - g.x) + (y - g.y) * (y - g.y) < 49,
-      )
-    )
-      return "tooClose";
+    if (this.occupied[tile]) return "tooClose";
     return null;
   }
   weaponError(side: Side, kind: Kind) {
@@ -319,6 +319,17 @@ export class Arena {
   private indexFootprint(gun: Cannon) {
     const col = this.map.x(gun.tile),
       row = this.map.y(gun.tile);
+    // Track overlapping seven-tile exclusion circles once per build/loss.
+    // Site highlights and computer placement then cost one lookup per tile.
+    for (let dy = -6; dy <= 6; dy++)
+      for (let dx = -6; dx <= 6; dx++) {
+        if (
+          dx * dx + dy * dy >= 49 ||
+          !this.map.isValidCoord(col + dx, row + dy)
+        )
+          continue;
+        this.occupied[this.map.ref(col + dx, row + dy)] += gun.hp > 0 ? 1 : -1;
+      }
     for (let y = row - BASE_RADIUS; y <= row + BASE_RADIUS; y++)
       for (let x = col - BASE_RADIUS; x <= col + BASE_RADIUS; x++)
         if (this.map.isValidCoord(x, y))
@@ -333,26 +344,17 @@ export class Arena {
     prefer?: Point,
     incoming?: ReadonlySet<number>,
   ): Point | Cannon {
-    const blocked = (tile: number) => {
-      if (kind !== "starburst") return false;
-      const gun = this.footprints[tile];
-      return gun?.side === side && (gun.x !== at.x || gun.y !== at.y);
-    };
-    const clear = (point: Point) => {
-      if (kind === "mortar") return true;
-      const x = point.x - at.x,
-        y = point.y - at.y;
-      const distance = Math.sqrt(x * x + y * y);
-      if (!distance) return true;
-      const probe = launch(side, { x, y }, at);
-      if (incoming?.size) {
-        // A tile behind a booked tile does not give us a second shot.
-        // The round would stop at the first one on the way there.
-        const hit = travel(this.map, probe, distance, 0);
-        return hit === null || (hit !== EXPIRED && !incoming.has(hit));
-      }
-      return travel(this.map, probe, distance, 0, undefined, blocked) === null;
-    };
+    const blocked =
+      kind === "starburst"
+        ? (tile: number) => {
+            const gun = this.footprints[tile];
+            return gun?.side === side && gun !== at;
+          }
+        : undefined;
+    const booked = incoming?.size ? incoming : undefined;
+    const clear = (point: Point) =>
+      kind === "mortar" ||
+      clearLine(this.map, side, at, point, booked, blocked);
     // A straight shot must cross the border before it can reach deeper
     // tiles. Avoid tracing every tile beyond a lake or friendly obstacle.
     // Mortars can fly over water, so they also consider distant pockets.
@@ -414,6 +416,37 @@ export class Arena {
     // as the live ball. Nothing in this probe changes the simulation.
     return travel(this.map, { ...shot }, Infinity, this.rules.banks) ?? EXPIRED;
   }
+  // A round follows the same reflected path until ownership changes on
+  // that path. Rechecking the saved tiles avoids recomputing every grid
+  // crossing of every in-flight round on each firing tick.
+  private destination(shot: Round): number {
+    const prediction = this.predictions.get(shot);
+    const { map } = this;
+    if (prediction) {
+      // Even a tile that flipped twice within one tick could have let
+      // the round through, so check change times including the endpoint.
+      const path = prediction.path;
+      let i = 0;
+      while (i < path.length && this.lastChange[path[i]] < prediction.tick) i++;
+      if (i === path.length) return prediction.hit;
+    }
+    const path = prediction?.path ?? [];
+    path.length = 0;
+    const hit =
+      travel(
+        map,
+        { ...shot },
+        Infinity,
+        this.rules.banks,
+        undefined,
+        (tile) => {
+          path.push(tile);
+          return map.ownerID(tile) !== shot.side;
+        },
+      ) ?? EXPIRED;
+    this.predictions.set(shot, { path, hit, tick: this.ticks });
+    return hit;
+  }
   private reservations(side: Side) {
     if (this.plannedAt !== this.ticks) {
       // Recheck in-flight balls once per firing tick. Fronts can change
@@ -421,7 +454,7 @@ export class Arena {
       this.plannedAt = this.ticks;
       for (const tiles of this.incoming) tiles.clear();
       for (const shot of this.rounds) {
-        const tile = this.predictedHit(shot);
+        const tile = this.destination(shot);
         if (tile !== EXPIRED) this.incoming[shot.side].add(tile);
       }
     }
@@ -554,6 +587,7 @@ export class Arena {
     this.land[old]--;
     this.land[side]++;
     this.map.setOwnerID(tile, side);
+    this.lastChange[tile] = this.ticks;
     this.refreshBorder(tile, side, old);
     this.changed.push({ tile, from: old, to: side });
     const gun = this.footprints[tile];
