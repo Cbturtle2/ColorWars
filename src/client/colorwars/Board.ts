@@ -18,7 +18,7 @@ import { weapon, shell, disk, pine, rock } from "./Art";
 import { IslandView } from "./IslandView";
 import { prepareSheets } from "./Miniatures";
 import { team, pellet } from "./Palette";
-import type { Style } from "./Style";
+import { defaultStyle, type Style } from "./Style";
 import { drawTileFlip } from "./TileFlip";
 import { TileSprites } from "./TileSprites";
 
@@ -68,7 +68,7 @@ export class Board {
     size: number;
   })[] = [];
   kind: Kind = "cannon";
-  style: Style = "clay";
+  style: Style = defaultStyle;
   showSites = false;
   hoverTile = -1;
 

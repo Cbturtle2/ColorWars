@@ -273,7 +273,7 @@ describe("ColorWars controls", () => {
     getItem: vi.fn((_key: string): string | null => null),
     setItem: vi.fn((_key: string, _value: string) => {}),
   };
-  let linkedToStyles: boolean;
+  let pickerOpenedOnLoad: boolean;
   let renderedStyle: Board["style"];
   let game: Arena;
   let frame: FrameRequestCallback;
@@ -342,8 +342,10 @@ describe("ColorWars controls", () => {
     const url = window.location.href;
     history.replaceState(null, "", "?styles=1");
     await import("../../src/client/colorwars/Main");
-    linkedToStyles = modal.open && !el("stylePicker").hidden;
-    click("close");
+    pickerOpenedOnLoad =
+      modal.open ||
+      !el("stylePicker").hidden ||
+      el("styleOptions").childElementCount > 0;
     frame(performance.now());
     initialMap = game.rules.map;
     history.replaceState(null, "", url);
@@ -362,14 +364,17 @@ describe("ColorWars controls", () => {
     document.body.replaceChildren();
   });
 
-  it("opens the art gallery by link and previews ten styles without changing the match", () => {
-    expect(linkedToStyles).toBe(true);
+  it("starts in Space Age even on old gallery links and waits for the palette button", () => {
+    expect(pickerOpenedOnLoad).toBe(false);
+    expect(renderedStyle).toBe("orbit");
     const match = game;
     key("3");
     clickTile(15);
     const tick = game.ticks;
     click("styles");
+    expect(modal.open).toBe(true);
     expect(el("title").textContent).toBe("Art style");
+    expect(el("styleName").textContent).toBe("Space Age");
     expect(el("primary").textContent).toBe("Apply style");
     expect(el("styleOptions").children).toHaveLength(10);
     expect(el("styleRoster").querySelectorAll("canvas")).toHaveLength(5);
@@ -391,18 +396,18 @@ describe("ColorWars controls", () => {
       ).toHaveLength(1);
       frame(performance.now() + 100);
       expect(game.ticks).toBe(tick);
-      expect(renderedStyle).toBe("clay");
+      expect(renderedStyle).toBe("orbit");
     }
     click("close");
     expect(modal.open).toBe(false);
     click("styles");
-    expect(card("clay").getAttribute("aria-pressed")).toBe("true");
+    expect(card("orbit").getAttribute("aria-pressed")).toBe("true");
     card("bakery").click();
     modal.dispatchEvent(new Event("cancel", { cancelable: true }));
     expect(modal.open).toBe(false);
     expect(storage.setItem).not.toHaveBeenCalled();
     frame(performance.now());
-    expect(renderedStyle).toBe("clay");
+    expect(renderedStyle).toBe("orbit");
     expect(game).toBe(match);
     expect(game.count(BLUE)).toBe(1);
     expect(selected()?.textContent).toContain("Starburst");
@@ -438,7 +443,7 @@ describe("ColorWars controls", () => {
     expect(renderedStyle).toBe("reef");
     click("styles");
     expect(card("reef").getAttribute("aria-pressed")).toBe("true");
-    card("clay").click();
+    card("orbit").click();
     click("primary");
   });
 
@@ -456,28 +461,28 @@ describe("ColorWars controls", () => {
       "pixel",
     ]) {
       storage.getItem.mockReturnValueOnce(removed);
-      expect(picker().current).toBe("clay");
+      expect(picker().current).toBe("orbit");
     }
     for (const style of styles) {
       storage.getItem.mockReturnValueOnce(style);
       expect(picker().current).toBe(style);
     }
     storage.getItem.mockReturnValueOnce("unknown");
-    expect(picker().current).toBe("clay");
+    expect(picker().current).toBe("orbit");
     const blocked = () => {
       throw new Error("Unavailable");
     };
     storage.getItem.mockImplementationOnce(blocked);
-    expect(picker().current).toBe("clay");
+    expect(picker().current).toBe("orbit");
     storage.setItem.mockImplementationOnce(blocked);
     click("styles");
-    card("orbit").click();
+    card("clay").click();
     click("primary");
     frame(performance.now());
-    expect(renderedStyle).toBe("orbit");
+    expect(renderedStyle).toBe("clay");
     click("styles");
-    expect(card("orbit").getAttribute("aria-pressed")).toBe("true");
-    card("clay").click();
+    expect(card("clay").getAttribute("aria-pressed")).toBe("true");
+    card("orbit").click();
     click("primary");
   });
 
@@ -503,6 +508,16 @@ describe("ColorWars controls", () => {
     clickTile(36);
     expect(game.cannons[2].kind).toBe("starburst");
     expect(game.energy[BLUE]).toBe(0);
+  });
+
+  it("displays 10 starting energy out of 100 and scales the meter to the cap", () => {
+    expect(el("energy").textContent).toBe("10");
+    expect(el("max").textContent).toBe("/ 100");
+    expect(el("fill").style.width).toBe("10%");
+    game.energy[BLUE] = 100;
+    frame(performance.now());
+    expect(el("energy").textContent).toBe("100");
+    expect(el("fill").style.width).toBe("100%");
   });
 
   it("offers five direct build shortcuts with energy costs", () => {
@@ -542,7 +557,7 @@ describe("ColorWars controls", () => {
 
   it("counts up through overtime and updates the goal without forcing a draw", () => {
     expect(el("time").textContent).toBe("0:00");
-    expect(el("goal").textContent).toBe("Goal 80%");
+    expect(el("goal").textContent).toBe("Goal 90%");
     expect(el("overtime").hidden).toBe(true);
     click("settings");
     change("seconds", 60);
@@ -554,12 +569,12 @@ describe("ColorWars controls", () => {
     frame(performance.now() + 50);
     expect(el("time").textContent).toBe("1:00");
     expect(el("overtime").hidden).toBe(false);
-    expect(el("goal").textContent).toBe("Goal 80%");
+    expect(el("goal").textContent).toBe("Goal 90%");
     game.ticks = 63 * FPS - 1;
     frame(performance.now() + 100);
     expect(el("time").textContent).toBe("1:03");
-    expect(el("goal").textContent).toBe("Goal 79%");
-    game.ticks = 300 * FPS - 1;
+    expect(el("goal").textContent).toBe("Goal 89%");
+    game.ticks = 360 * FPS - 1;
     frame(performance.now() + 150);
     expect(el("goal").textContent).toBe("Goal 1%");
     expect(modal.open).toBe(false);

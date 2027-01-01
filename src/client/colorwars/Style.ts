@@ -11,3 +11,4 @@ export const styles = [
   "winter",
 ] as const;
 export type Style = (typeof styles)[number];
+export const defaultStyle: Style = "orbit";

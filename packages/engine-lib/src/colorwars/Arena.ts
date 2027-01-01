@@ -43,8 +43,8 @@ export const FRAGMENTS = 36;
 export const MAX_HP = 100;
 const BASE_RADIUS = 2;
 const DAMAGE = { pellet: 8, mortar: 35, starburst: 40 };
-export const CAPACITY = 20;
-export const GOAL = 80;
+export const CAPACITY = 100;
+export const GOAL = 90;
 export const OVERTIME_STEP_SECONDS = 3;
 export const defaultRules = {
   map: 0,

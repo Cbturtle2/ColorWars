@@ -6,7 +6,7 @@ import {
   type Side,
 } from "@openfront/engine-lib/colorwars/Arena";
 import { weapon } from "./Art";
-import { styles, type Style } from "./Style";
+import { defaultStyle, styles, type Style } from "./Style";
 
 const preference = "colorwars.structureStyle";
 
@@ -41,9 +41,9 @@ function icon(size: number) {
 function savedStyle(): Style {
   try {
     const saved = localStorage.getItem(preference);
-    return styles.find((style) => style === saved) ?? "clay";
+    return styles.find((style) => style === saved) ?? defaultStyle;
   } catch {
-    return "clay";
+    return defaultStyle;
   }
 }
 

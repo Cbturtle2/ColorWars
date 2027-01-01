@@ -151,7 +151,14 @@ describe("ColorWars deployment", () => {
     expect(a.cannons).toEqual([gun]);
     expect(gun.hp).toBe(MAX_HP);
     if (weapons[kind].interval) expect(gun.lastShot).toBeGreaterThan(24 * FPS);
-    expect(a.energy[BLUE]).toBe(CAPACITY);
+  });
+  it("lets every side bank up to 100 energy with or without generators", () => {
+    const a = practice("generator");
+    advance(a, 30 * FPS);
+    expect(a.energy[BLUE]).toBeCloseTo(48);
+    expect(a.energy[RED]).toBeCloseTo(40);
+    advance(a, 70 * FPS);
+    expect(a.energy.slice(1)).toEqual([100, 100]);
   });
   it("keeps overlapping placement exclusions until both structures fall", () => {
     const a = practice("generator");
@@ -668,7 +675,7 @@ describe("Local free-for-all", () => {
     };
     take(8);
     expect(a.leader()).toBe(8);
-    a.ticks = (1 + 3 * 68) * FPS - 1;
+    a.ticks = (1 + 3 * (GOAL - 12)) * FPS - 1;
     take(5);
     expect(a.goal).toBe(12);
     expect(a.leader()).toBe(0);
@@ -679,6 +686,18 @@ describe("Local free-for-all", () => {
 });
 
 describe("Match outcomes", () => {
+  it("needs at least 90% of the land before overtime", () => {
+    const a = practice("generator");
+    const total = a.map.numLandTiles();
+    a.land[BLUE] = Math.ceil(total * 0.9) - 1;
+    a.land[RED] = total - a.land[0] - a.land[BLUE];
+    a.step();
+    expect(a.result).toBeNull();
+    a.land[BLUE]++;
+    a.land[RED]--;
+    a.step();
+    expect(a.result).toEqual({ winner: BLUE, reason: "land" });
+  });
   it("lets the opponent retake ground, reach the territory goal and freeze play", () => {
     const a = new Arena(classicRules);
     a.build(BLUE, a.map.ref(15, 22), "cannon");
@@ -707,10 +726,10 @@ describe("Match outcomes", () => {
     expect(a.leader()).toBe(BLUE);
     expect(a.result).toBeNull();
     advance(a, 3 * FPS - 1);
-    expect(a.goal).toBe(80);
+    expect(a.goal).toBe(90);
     a.step();
-    expect(a.goal).toBe(79);
-    advance(a, 29 * 3 * FPS);
+    expect(a.goal).toBe(89);
+    advance(a, (GOAL - 1 - 50) * 3 * FPS);
     expect(a.goal).toBe(50);
     expect(a.result).toBeNull();
     advance(a, 3 * FPS);

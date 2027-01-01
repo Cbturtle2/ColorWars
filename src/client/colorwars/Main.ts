@@ -446,6 +446,4 @@ function frame(stamp: number) {
   requestAnimationFrame(frame);
 }
 start({ ...defaultRules });
-if (new URLSearchParams(window.location.search).get("styles") === "1")
-  show("styles");
 requestAnimationFrame(frame);

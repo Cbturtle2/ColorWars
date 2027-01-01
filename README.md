@@ -1,6 +1,6 @@
 # ColorWars
 
-ColorWars is a local territory game for you and one to seven computer opponents. You command blue. Control **80%** of the land to win. Overtime begins after **1:30** by default. The target then falls one percentage point every three seconds, down to 1%. A tie for first keeps the game going until one player leads and meets the target.
+ColorWars is a local territory game for you and one to seven computer opponents. You command blue. Control **90%** of the land to win. Overtime begins after **1:30** by default. The target then falls one percentage point every three seconds, down to 1%. A tie for first keeps the game going until one player leads and meets the target.
 
 ## Play locally
 
@@ -41,12 +41,12 @@ Choose a card or press its key, then click or tap blue land. The Cannon starts s
 - Mortars choose a fresh target for each shell. The marker shows the landing spot and blast radius. The radius grows one tile per hit, from two to eight, then starts again.
 - Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
 - Build as many structures as you can afford on friendly land, at least seven tiles apart. Each stays until an opponent captures its center tile or depletes its 100 health points.
-- Energy builds up to 20. At the standard rate you gain 1 energy per second plus 0.5 for each Generator. Players behind the leader gain another 0.04 per second for each percentage point they trail by, up to an extra 0.85 per second.
+- Energy builds up to 100. At the standard rate you gain 1 energy per second plus 0.5 for each Generator. Players behind the leader gain another 0.04 per second for each percentage point they trail by, up to an extra 0.85 per second.
 - Press **P** or **Esc** to pause, view standings or restart. **Match settings** lets you change difficulty, overtime start, energy rate and bounce limits. Choose **Practice** for idle opponents.
 
 ## Art styles
 
-Open [Art style](http://localhost:9000/?styles=1) or click the palette in the top bar to try ten sets of hand-shaped 3D clay models. **Soft Clay** is the default. The other sets are Dino Park, Sugar Rush, Coral Reef, Space Age, Flower Patch, Windup Toys, Spooky Hollow, Storybook and Snow Day.
+**Space Age** is the default. Click the palette in the top bar to preview all ten sets of hand-shaped 3D clay models. The other sets are Soft Clay, Dino Park, Sugar Rush, Coral Reef, Flower Patch, Windup Toys, Spooky Hollow, Storybook and Snow Day.
 
 Each set has its own Cannon, Mortar, Starburst, Shotgun and Generator. The match pauses while you preview. **Apply style** updates the battlefield and build cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
 

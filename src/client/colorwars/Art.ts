@@ -1,6 +1,6 @@
 import { drawModel, type Detail } from "./Miniatures";
 import { bright, dark, pellet, team } from "./Palette";
-import type { Style } from "./Style";
+import { defaultStyle, type Style } from "./Style";
 export { team } from "./Palette";
 import type { Kind, Side } from "@openfront/engine-lib/colorwars/Arena";
 
@@ -231,7 +231,7 @@ export function weapon(
   side: Side,
   bearing: number,
   recoil: number,
-  style: Style = "clay",
+  style: Style = defaultStyle,
   detail: Detail = "card",
 ) {
   c.save();
