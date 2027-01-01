@@ -21,6 +21,7 @@ import { team } from "./Art";
 import { Board } from "./Board";
 import { paintIcon, StylePicker } from "./StylePicker";
 import "./Game.css";
+import "./ClayUI.css";
 
 setStandaloneTranslations(
   Object.fromEntries(
@@ -365,6 +366,7 @@ function show(page: Exclude<typeof sheet, "">) {
   }
 }
 function dismiss() {
+  if (sheet === "styles") stylePicker.cancel();
   if (game.result) show("end");
   else hide();
 }

@@ -19,7 +19,12 @@ import {
   vi,
 } from "vitest";
 import { Board } from "../../src/client/colorwars/Board";
-import { sculpt, spriteSize } from "../../src/client/colorwars/ClayPoses";
+import {
+  poseAngle,
+  poses,
+  sculpt,
+  spriteSize,
+} from "../../src/client/colorwars/ClayPoses";
 import { IslandView } from "../../src/client/colorwars/IslandView";
 import { shade } from "../../src/client/colorwars/Materials";
 import {
@@ -60,6 +65,22 @@ describe("3D miniatures", () => {
           single.subarray(y * n * 4, (y + 1) * n * 4),
         );
       }
+    }
+  });
+  it("animates the Generator in 3D and loops at the end of its sprite strip", () => {
+    for (const style of styles) {
+      const frame = (index: number) =>
+        miniature(
+          "generator",
+          BLUE,
+          style,
+          64,
+          poseAngle("generator", index),
+          0,
+        );
+      const first = frame(0);
+      expect(first, style).not.toEqual(frame(6));
+      expect(first, style).toEqual(frame(poses.generator.angles));
     }
   });
   it("uses packed poses and releases the previous set when switching styles", () => {
@@ -411,6 +432,51 @@ describe("ColorWars controls", () => {
     expect(game).toBe(match);
     expect(game.count(BLUE)).toBe(1);
     expect(selected()?.textContent).toContain("Starburst");
+  });
+
+  it("previews both clay interfaces and restores Original independently of model choice", () => {
+    const theme = () => document.documentElement.dataset.ui;
+    const choose = (name: string) =>
+      el("uiOptions")
+        .querySelector<HTMLButtonElement>('[data-theme="' + name + '"]')!
+        .click();
+    const match = game;
+    expect(theme()).toBe("sorbet");
+    click("styles");
+    expect(el("uiOptions").children).toHaveLength(3);
+    storage.setItem.mockClear();
+    choose("moonlight");
+    expect(theme()).toBe("moonlight");
+    click("close");
+    expect(theme()).toBe("sorbet");
+    expect(storage.setItem).not.toHaveBeenCalled();
+    click("styles");
+    choose("moonlight");
+    click("primary");
+    expect(storage.setItem).toHaveBeenCalledWith(
+      "colorwars.interfaceTheme",
+      "moonlight",
+    );
+    click("styles");
+    expect(theme()).toBe("moonlight");
+    choose("original");
+    expect(theme()).toBeUndefined();
+    modal.dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(theme()).toBe("moonlight");
+    click("styles");
+    choose("original");
+    click("primary");
+    expect(theme()).toBeUndefined();
+    expect(storage.setItem).toHaveBeenCalledWith(
+      "colorwars.interfaceTheme",
+      "original",
+    );
+    frame(performance.now());
+    expect(renderedStyle).toBe("orbit");
+    expect(game).toBe(match);
+    click("styles");
+    choose("sorbet");
+    click("primary");
   });
 
   it("applies the style to the board and every deployment icon without restarting", async () => {

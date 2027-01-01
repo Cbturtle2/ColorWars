@@ -37,16 +37,16 @@ const REGION_SIZE = 5;
 export const weapons = {
   cannon: { cost: 6, interval: CANNON_INTERVAL },
   shotgun: { cost: 8, interval: 5 * CANNON_INTERVAL },
-  mortar: { cost: 8, interval: 192 },
-  starburst: { cost: 9, interval: 150 },
+  mortar: { cost: 8, interval: 240 },
+  starburst: { cost: 9, interval: 216 },
   generator: { cost: 7, interval: 0 },
 };
 export const MORTAR_START = 2;
-export const MORTAR_RADIUS = 8;
-export const FRAGMENTS = 36;
+export const MORTAR_RADIUS = 5;
+export const FRAGMENTS = 20;
 export const MAX_HP = 100;
 const BASE_RADIUS = 2;
-const DAMAGE = { pellet: 8, mortar: 35, starburst: 40 };
+const DAMAGE = { pellet: 8, mortar: 35, starburst: 24 };
 export const CAPACITY = 100;
 export const GOAL = 90;
 export const OVERTIME_STEP_SECONDS = 3;
@@ -233,9 +233,10 @@ export class Arena {
     let top = 0;
     for (const id of this.players) top = Math.max(top, this.land[id]);
     const deficit = (100 * (top - this.land[side])) / this.map.numLandTiles();
-    let bonus = 0;
+    let generators = 0;
     for (const g of this.cannons)
-      if (g.side === side && g.kind === "generator") bonus += 0.5;
+      if (g.side === side && g.kind === "generator") generators++;
+    const bonus = 0.5 * Math.sqrt(generators);
     return (1 + bonus + Math.min(0.85, deficit * 0.04)) * this.rules.income;
   }
   leader(): Side | 0 {
@@ -419,9 +420,34 @@ export class Arena {
   }
 
   mortarTarget(side: Side, tile: number): Point {
-    const target = this.nearest(side, this.position(tile), "mortar");
-    // Snapshot the tile. A shell already in flight keeps its landing spot.
-    return { x: Math.floor(target.x) + 0.5, y: Math.floor(target.y) + 0.5 };
+    const origin = this.position(tile);
+    const edge = this.nearest(side, origin, "mortar");
+    // Keep direct hits on a structure. Otherwise step up to two tiles
+    // into the front without skipping a channel or a friendly strip.
+    if ("tile" in edge || edge === origin) return { x: edge.x, y: edge.y };
+    const dir = direction(origin, edge);
+    let target = edge;
+    for (let step = 0; step < 2; step++) {
+      // When a previous blast left a notch, follow its rim diagonally.
+      const at = this.map.ref(Math.floor(target.x), Math.floor(target.y));
+      const count = this.map.neighbors8(at, this.neighbors);
+      let next = at;
+      let best = 0.5;
+      for (let i = 0; i < count; i++) {
+        const tile = this.neighbors[i];
+        if (!this.map.isLand(tile) || this.map.ownerID(tile) === side) continue;
+        const dx = this.map.x(tile) - this.map.x(at);
+        const dy = this.map.y(tile) - this.map.y(at);
+        const alignment =
+          (dx * dir.x + dy * dir.y) / Math.sqrt(dx * dx + dy * dy);
+        if (alignment <= best) continue;
+        best = alignment;
+        next = tile;
+      }
+      if (next === at) break;
+      target = this.position(next);
+    }
+    return target;
   }
   private predictedHit(shot: Round): number {
     // Trace a copy using the same collisions and remaining bounce budget
@@ -660,7 +686,7 @@ export class Arena {
       let origin = at;
       if (hit) {
         // Eject the balls just outside the casing so a direct hit does
-        // one round of damage, rather than spawning 36 shots inside it.
+        // one round of damage, rather than spawning the whole burst inside it.
         const k =
           (BASE_RADIUS + 1) / Math.max(Math.abs(dir.x), Math.abs(dir.y));
         const x = hit.x + Math.round(dir.x * k),

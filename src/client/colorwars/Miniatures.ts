@@ -1,5 +1,11 @@
 import type { Kind, Side } from "@openfront/engine-lib/colorwars/Arena";
-import { miniature, poses, spriteSize, type Sheet } from "./ClayPoses";
+import {
+  miniature,
+  poses,
+  spriteSize,
+  turnFrames,
+  type Sheet,
+} from "./ClayPoses";
 import { rise } from "./Model";
 import type { Style } from "./Style";
 export { miniature } from "./ClayPoses";
@@ -98,12 +104,8 @@ export function drawModel(
   const turret = kind === "cannon" || kind === "shotgun";
   const crowd = detail === "crowd" && activeStyle === style;
   const { angles, kicks } = poses[kind];
-  const yaw =
-    kind === "starburst"
-      ? turn(bearing, 60) % 12
-      : turret
-        ? turn(bearing, crowd ? angles : 72)
-        : 0;
+  const frames = turret && !crowd ? 72 : turnFrames(kind);
+  const yaw = turn(bearing, frames) % (turret ? frames : angles);
   const kick = Math.round(recoil * (kicks - 1));
   const strip = crowd ? sheets.get(kind)?.[kick] : undefined;
   const flare = turret && recoil > 0.35;
@@ -116,8 +118,6 @@ export function drawModel(
     // their full-resolution angles are being shaded in the background.
     const waiting = crowd && renderer;
     const size = waiting ? 40 : resolution[detail];
-    const frames =
-      kind === "starburst" ? 60 : turret ? (crowd ? angles : 72) : 1;
     const sprite = spriteFor(
       kind,
       side,

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 64" fill="none">
+  <defs>
+    <linearGradient id="blue" x2=".22" y2="1">
+      <stop stop-color="#adf5ff"/><stop offset=".5" stop-color="#5ebfff"/><stop offset="1" stop-color="#3086e0"/>
+    </linearGradient>
+    <linearGradient id="pink" x2=".2" y2="1">
+      <stop stop-color="#ffceb0"/><stop offset=".55" stop-color="#ff8b80"/><stop offset="1" stop-color="#ec575e"/>
+    </linearGradient>
+    <path id="tile" d="M6 13 21 5Q27 2 33 5L47 12Q55 17 48 23L33 32Q27 36 21 33L6 25Q-3 19 6 13Z"/>
+    <path id="wall" d="M2 19H51V29Q51 34 45 37L32 44Q26 47 20 44L7 37Q2 34 2 29Z"/>
+    <path id="shine" d="M8 16 20 10M25 8.3l2-.1" stroke="#fff" stroke-width="3.6" opacity=".63" stroke-linecap="round"/>
+  </defs>
+  <g transform="translate(1 0)">
+    <use href="#wall" fill="#2256a7"/><use href="#tile" y="6" fill="#387cd0"/>
+    <use href="#tile" y="2" fill="#84deff"/><use href="#tile" fill="url(#blue)"/><use href="#shine"/>
+  </g>
+  <g transform="translate(18 16)">
+    <use href="#wall" fill="#b4365e"/><use href="#tile" y="6" fill="#dc4557"/>
+    <use href="#tile" y="2" fill="#ffa081"/><use href="#tile" fill="url(#pink)"/><use href="#shine"/>
+  </g>
+</svg>

@@ -35,6 +35,7 @@ const shades = [
 ];
 
 const FLIP_SECONDS = 0.26;
+const STRUCTURE_SCALE = 1.85;
 type Flip = TileChange & { start: number };
 
 export class Board {
@@ -356,7 +357,7 @@ export class Board {
       c,
       0,
       0,
-      3.3,
+      STRUCTURE_SCALE * 1.36,
       valid ? "#fff7917d" : "#dc1e3c83",
       valid ? "#ffee74" : "#ffcaca",
       0.19,
@@ -365,7 +366,7 @@ export class Board {
     if (valid) {
       c.save();
       c.translate(p.x, p.y);
-      c.scale(2.4 * p.scale, 2.4 * p.scale);
+      c.scale(STRUCTURE_SCALE * p.scale, STRUCTURE_SCALE * p.scale);
       c.globalAlpha = 0.63;
       let bearing = 0;
       if (kind === "cannon" || kind === "shotgun") {
@@ -388,6 +389,8 @@ export class Board {
       bearing = this.view.bearing(p, dir.x, dir.y);
     } else if (gun.kind === "starburst" && motion) {
       bearing = this.game.ticks * 0.019;
+    } else if (gun.kind === "generator" && motion) {
+      bearing = ((this.game.ticks + gun.phase) * Math.PI) / 90;
     }
     const recoil = Math.max(
       0,
@@ -397,22 +400,21 @@ export class Board {
     );
     c.save();
     c.translate(p.x, p.y);
-    c.scale(p.scale, p.scale);
+    c.scale(STRUCTURE_SCALE * p.scale, STRUCTURE_SCALE * p.scale);
     if (!this.placed.has(gun)) this.placed.set(gun, now);
     const t = motion ? Math.min(1, (now - this.placed.get(gun)!) / 0.24) : 1;
     if (t < 1) {
       // A short spring on placement, with the footprint staying centered.
       const size = 1 - 0.55 * (1 - t) ** 2 * Math.cos(t * Math.PI * 1.6);
       c.globalAlpha = 1 - t;
-      disk(c, 0, 0, 1.6 + t * 2.1, "#ffffff35", "#fff2a6", 0.19);
+      disk(c, 0, 0, 0.7 + t * 0.88, "#ffffff35", "#fff2a6", 0.08);
       c.globalAlpha = 1;
       c.scale(size, size);
     }
     c.beginPath();
-    c.ellipse(0.67, 1.37, 2.83, 1.48, 0.25, 0, 2 * Math.PI);
+    c.ellipse(0.28, 0.57, 1.18, 0.62, 0.25, 0, 2 * Math.PI);
     c.fillStyle = "#10205342";
     c.fill();
-    c.scale(2.4, 2.4);
     weapon(
       c,
       gun.kind,
@@ -422,6 +424,10 @@ export class Board {
       this.style,
       this.detail,
     );
+    if (gun.kind === "generator" && motion) {
+      const cycle = ((this.game.ticks + gun.phase) % 120) / 120;
+      if (cycle < 0.5) this.charge(cycle * 2);
+    }
     const left = gun.hp / MAX_HP;
     if (this.game.ticks - gun.lastHit < 8)
       disk(c, 0, 0, 1.17, "#ffaf6933", "#fff3b4", 0.075);
@@ -439,6 +445,35 @@ export class Board {
     }
     c.restore();
   }
+  // A little bolt floats out of the generator as it charges. The match
+  // clock drives both this pulse and the satellites, so pausing freezes them.
+  private charge(t: number) {
+    const c = this.c;
+    c.save();
+    c.translate(0.18 * Math.sin(t * Math.PI), -1.03 - t * 1.18);
+    const size = Math.min(1, t * 6) * (1 - 0.32 * t);
+    c.scale(size, size);
+    c.globalAlpha = Math.min(1, 3 * (1 - t));
+    c.beginPath();
+    c.moveTo(0.04, -0.46);
+    c.lineTo(-0.3, 0.07);
+    c.lineTo(-0.04, 0.07);
+    c.lineTo(-0.16, 0.45);
+    c.lineTo(0.32, -0.1);
+    c.lineTo(0.06, -0.1);
+    c.lineTo(0.2, -0.46);
+    c.closePath();
+    c.strokeStyle = "#784017";
+    c.lineWidth = 0.13;
+    c.stroke();
+    c.fillStyle = "#ffdf43";
+    c.fill();
+    c.lineWidth = 0.05;
+    c.strokeStyle = "#fff7b4";
+    c.stroke();
+    c.restore();
+  }
+
   // Bake the shadow, rim and highlights into one sprite. Long ricochets
   // can leave thousands of balls in play in an eight-player game.
   private pelletSprite(side: Side, shotgun = false) {

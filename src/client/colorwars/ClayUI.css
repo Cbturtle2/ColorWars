@@ -1,0 +1,488 @@
+/* Theme samples are part of the palette even in the original interface. */
+.interfaces,
+#uiOptions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+.interfaces {
+  flex: none;
+  font-size: 15px;
+  padding-bottom: 4px;
+}
+#uiOptions button {
+  padding: 8px 17px;
+  font-size: 14px;
+  gap: 10px;
+}
+.swatch {
+  display: block;
+  flex: none;
+  width: 36px;
+  height: 17px;
+  border-radius: 20px;
+  background: linear-gradient(
+    100deg,
+    #ffe6bf 33%,
+    #ff8a7f 34% 66%,
+    #6faeff 67%
+  );
+  box-shadow:
+    inset 1px 2px 3px #fff8,
+    inset -1px -2px 3px #38122d40,
+    0 1px 3px #14072544;
+}
+[data-theme="moonlight"] .swatch {
+  background: linear-gradient(
+    100deg,
+    #36315e 33%,
+    #ac8be9 34% 66%,
+    #72e5cd 67%
+  );
+}
+[data-theme="original"] .swatch {
+  background: linear-gradient(
+    100deg,
+    #0b1c38 33%,
+    #32689c 34% 66%,
+    #ffdc49 67%
+  );
+}
+#uiOptions button[aria-pressed="true"] {
+  outline: 2px solid var(--accent, var(--gold));
+  outline-offset: 2px;
+}
+#uiOptions button:focus-visible {
+  outline: 3px dashed var(--ink, white);
+  outline-offset: 3px;
+}
+
+:root[data-ui="sorbet"] {
+  color-scheme: light;
+  --base: #ffdeb6;
+  --ink: #423351;
+  --muted: #665468;
+  --blue: #155faf;
+  --red: #b23e52;
+  --accent: #bd4b41;
+  --slab: #ffe7c9;
+  --face: #fff4df;
+  --ledge: #d59e7e;
+  --well: #edc9a7;
+  --shadow: #813c253b;
+  --sheen: #fffef4cc;
+  --key-ink: #423351;
+  --key-depth: #dda787;
+  --hot: #ffbe66;
+  --hot-edge: #df7643;
+  --hot-ink: #572b2c;
+  --cool: #8de2cd;
+  --cool-edge: #58af9e;
+  --focus: #5544b7;
+  --button-radius: 21px;
+  --dial-radius: 50%;
+}
+
+:root[data-ui="moonlight"] {
+  --base: #302952;
+  --ink: #fff4fc;
+  --muted: #dfd3f6;
+  --blue: #92dcff;
+  --red: #ffb6bb;
+  --accent: #90f3da;
+  --slab: #473d77;
+  --face: #695da4;
+  --ledge: #211d45;
+  --well: #322c59;
+  --shadow: #13082e70;
+  --sheen: #f8eaff52;
+  --key-ink: #fff7fd;
+  --key-depth: #362d66;
+  --hot: #82ead3;
+  --hot-edge: #319b9a;
+  --hot-ink: #213c4c;
+  --cool: #ffd598;
+  --cool-edge: #cb835b;
+  --focus: #ffec8b;
+  --button-radius: 31px;
+  --dial-radius: 38%;
+}
+
+/* All clay surfaces share the light from above and a soft lower lip. */
+:root[data-ui] {
+  font-family: ui-rounded, "Avenir Next", "Trebuchet MS", system-ui, sans-serif;
+  font-weight: 750;
+  color: var(--ink);
+  --sun: linear-gradient(#fff598, #ffcb44 46%, #ff9e36);
+  --recess: inset 0 3px 6px var(--shadow), 0 2px 1px var(--sheen);
+  --raised:
+    inset 0 3px 4px var(--sheen), inset 0 -4px 6px var(--shadow),
+    0 4px 0 var(--depth, var(--key-depth)), 0 6px 6px var(--shadow);
+  --panel:
+    radial-gradient(ellipse at top, #ffffff13, transparent 68%), var(--slab);
+
+  header,
+  #controls {
+    border: 0;
+    background: var(--panel);
+  }
+  header {
+    padding-block: 12px 16px;
+    box-shadow:
+      inset 0 3px 3px var(--sheen),
+      inset 0 -4px 7px var(--shadow),
+      0 4px var(--ledge),
+      0 7px 8px #1625424d;
+  }
+  #controls {
+    padding-block: 15px 13px;
+    box-shadow:
+      inset 0 4px 5px var(--sheen),
+      0 -4px var(--ledge),
+      0 -7px 10px #10234626;
+  }
+  footer {
+    background: var(--slab);
+    color: var(--muted);
+  }
+  footer a {
+    color: var(--ink);
+  }
+  h1,
+  .brand {
+    font-family: inherit;
+    font-style: normal;
+    font-weight: 1000;
+    transform: none;
+    color: #388fe5;
+    letter-spacing: -0.065em;
+    text-shadow:
+      0 0.06em #1e659f,
+      0 0.1em 0.1em var(--shadow);
+  }
+  h1 img {
+    content: url("/clay-mark.svg");
+    transform: none;
+    filter: drop-shadow(0 3px 2px var(--shadow));
+  }
+  h1 span,
+  .brand span {
+    color: #fa796b;
+    text-shadow:
+      0 0.06em #c64452,
+      0 0.1em 0.1em var(--shadow);
+  }
+  button {
+    color: var(--key-ink);
+    background:
+      radial-gradient(ellipse at 45% 0, #ffffff21, transparent 75%),
+      var(--cap, var(--face));
+    border: 1px solid var(--sheen);
+    box-shadow: var(--raised);
+    border-radius: var(--button-radius);
+    font-weight: 850;
+    text-shadow: none;
+  }
+  button svg {
+    stroke-width: 2.75;
+  }
+  button:hover {
+    filter: brightness(1.045);
+  }
+  button:active,
+  .action#primary:active,
+  .choice[aria-pressed="true"]:active {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 2px 5px var(--shadow),
+      0 1px var(--depth, var(--key-depth));
+  }
+  :focus-visible,
+  .styleCard:focus-visible {
+    outline-color: var(--focus);
+  }
+  nav button,
+  #close,
+  #shuffle {
+    color: #393456;
+    border-radius: var(--dial-radius);
+    box-shadow:
+      inset 1px 3px 4px #ffffff9c,
+      inset -2px -4px 5px #642e5429,
+      0 4px var(--depth),
+      0 6px 5px var(--shadow);
+  }
+  #help {
+    --cap: #c6bbfa;
+    --depth: #8e77c2;
+  }
+  #styles,
+  #close {
+    --cap: #ff9d94;
+    --depth: #d86971;
+  }
+  #styles svg > path {
+    fill: #fff1cd;
+  }
+  #settings,
+  #shuffle {
+    --cap: #98dfed;
+    --depth: #559fb9;
+  }
+  #pause {
+    --cap: var(--cool);
+    --depth: var(--cool-edge);
+  }
+  .label strong,
+  #time,
+  #styleRoster figure,
+  .styleCard {
+    color: var(--ink);
+    text-shadow: none;
+  }
+  .scores .badge,
+  .clock,
+  #styleRoster,
+  .meter,
+  .track {
+    border: 0;
+    background: var(--well);
+    box-shadow: var(--recess);
+  }
+  .clock {
+    background: var(--face);
+    border-radius: 35% / 43%;
+    box-shadow: var(--raised);
+  }
+  .clock small,
+  #gain,
+  .stylesSheet #styleName {
+    color: var(--accent);
+    text-shadow: none;
+  }
+  .clock:has(#overtime:not([hidden])) {
+    background: var(--hot);
+  }
+  .clock:has(#overtime:not([hidden])) :is(#time, #goal) {
+    color: var(--hot-ink);
+  }
+  .track,
+  .meter {
+    padding: 3px;
+  }
+  .track i,
+  .meter i {
+    box-shadow:
+      inset 0 3px 3px #ffffff63,
+      inset 0 -3px 3px #67326327;
+    border-radius: 12px;
+  }
+  #bbar {
+    background: #4db5fe;
+    border: none;
+    border-radius: 12px 3px 3px 12px;
+  }
+  #rbar {
+    background: #ff7679;
+    border: none;
+    border-radius: 3px 12px 12px 3px;
+  }
+  #hint {
+    border: 0;
+    background: var(--face);
+    box-shadow: var(--raised);
+    color: var(--ink);
+    padding-block: 7px;
+    bottom: 10px;
+  }
+  .choice small,
+  #playersInfo,
+  #max,
+  dialog p,
+  #standings li > span:nth-child(2) {
+    color: var(--muted);
+  }
+  #playersButton svg {
+    color: var(--accent);
+  }
+  .bolt {
+    filter: drop-shadow(0 3px 2px var(--shadow));
+  }
+  .choice kbd {
+    left: 7px;
+    top: -6px;
+    border: 0;
+    color: var(--ink);
+    background: var(--slab);
+    box-shadow: var(--recess);
+    border-radius: 9px;
+    padding: 3px 4px;
+    line-height: 1.15;
+    font-family: inherit;
+  }
+  .choice[aria-pressed="true"],
+  .action#primary,
+  .styleCard[aria-pressed="true"] {
+    --depth: var(--hot-edge);
+    color: var(--hot-ink);
+    background: linear-gradient(160deg, #ffffff38, transparent 60%), var(--hot);
+    border: 1px solid #fffc;
+    box-shadow:
+      inset 1px 3px 4px #ffffff98,
+      inset -1px -4px 5px #7d2e372e,
+      0 4px var(--depth),
+      0 6px 6px var(--shadow);
+    text-shadow: none;
+  }
+  .choice[aria-pressed="true"] :is(kbd, small) {
+    color: var(--hot-ink);
+  }
+  .choice[aria-pressed="true"] kbd {
+    background: var(--hot);
+  }
+  .choice.low small {
+    color: var(--red);
+  }
+  .choice.low[aria-pressed="true"] small {
+    color: #803531;
+  }
+  dialog {
+    background: var(--panel);
+    color: var(--ink);
+    border: 2px solid var(--sheen);
+    border-radius: 28px;
+    box-shadow:
+      inset 0 4px 4px var(--sheen),
+      inset 0 -5px 8px var(--shadow),
+      0 7px var(--ledge),
+      0 15px 36px #11254566;
+  }
+  dialog::backdrop {
+    background: #17204082;
+    backdrop-filter: blur(4px);
+  }
+  select {
+    background-color: var(--well);
+    border: 1px solid transparent;
+    box-shadow: var(--recess);
+    border-radius: 14px;
+  }
+  .mapOverview {
+    background: linear-gradient(150deg, #3172a4, #1c466e);
+    box-shadow: var(--recess);
+  }
+  #standings li {
+    border-color: var(--shadow);
+  }
+  .styleCard {
+    background: var(--face);
+  }
+  #styleOptions {
+    scrollbar-color: var(--muted) transparent;
+  }
+  #styleRoster figure {
+    background: radial-gradient(ellipse at 50% 48%, #fffcde32, transparent 70%);
+  }
+}
+:root[data-ui="sorbet"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23423351' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-ui="moonlight"] {
+  h1,
+  .brand {
+    color: #85dbff;
+  }
+  h1 span,
+  .brand span {
+    color: #ffaea4;
+  }
+  .clock {
+    border-radius: 17px;
+  }
+  #styles {
+    --cap: #ffbadd;
+    --depth: #b668b1;
+  }
+  #settings {
+    --cap: #b7baff;
+    --depth: #8584d8;
+  }
+  #help {
+    --cap: #91ead7;
+    --depth: #46a89f;
+  }
+}
+@media (max-width: 1060px) {
+  :root[data-ui] {
+    --button-radius: 16px;
+  }
+}
+@media (max-width: 740px), (max-height: 540px) {
+  .interfaces {
+    gap: 6px;
+    font-size: 12px;
+  }
+  #uiOptions {
+    gap: 9px;
+  }
+  #uiOptions button {
+    padding: 7px 10px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  .swatch {
+    width: 25px;
+    height: 14px;
+  }
+  :root[data-ui] {
+    --button-radius: 13px;
+    header {
+      padding-block: 8px 11px;
+    }
+    #controls {
+      padding-block: 10px 9px;
+    }
+    #hint {
+      padding-block: 4px;
+    }
+  }
+}
+@media (max-width: 535px) {
+  .interfaces {
+    flex-direction: column;
+    gap: 5px;
+  }
+  #uiOptions button {
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 5px 3px;
+  }
+  #uiOptions {
+    width: calc(100% - 12px);
+  }
+  .swatch {
+    width: 30px;
+    height: 11px;
+  }
+}
+@media (max-height: 560px) and (min-width: 536px) {
+  :root[data-ui] {
+    header,
+    #controls {
+      padding-block: 5px 7px;
+    }
+  }
+}
+@media (max-height: 405px) {
+  #styleRoster {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  :root[data-ui] select {
+    background-image: none;
+  }
+}

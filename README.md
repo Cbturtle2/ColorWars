@@ -37,17 +37,19 @@ Choose a card or press its key, then click or tap blue land. The Cannon starts s
 
 - Cannons and Shotguns automatically sweep toward nearby contested land or enemy structures. Each shot varies slightly. Place a Cannon farther back for longer ricochets or near the front for quicker captures.
 - A Cannon fires up to 12 balls per second. They travel 18 tiles per second across friendly territory, bounce off the coast and disappear after capturing one tile. If a friendly ball is already headed for the same tile, the gun tries nearby angles.
-- Starburst passes over land and splits into smaller balls when it hits a structure or water.
+- Starburst launches every 3.6 seconds, passes over land and splits into 20 balls when it hits a structure or water. A direct hit deals 24 damage.
 - The Shotgun fires five pellets in a fan at one fifth the Cannon’s firing rate. Each pellet does 16 damage to weapons and 8 to Generators. A Cannon pellet does 8 damage.
-- Mortars choose a fresh target for each shell. The marker shows the landing spot and blast radius. The radius grows one tile per hit, from two to eight, then starts again.
+- Mortars fire every four seconds. The marker aims up to two tiles past the nearest front, stopping at friendly land or water. A directly targeted structure stays in the center. Blast radius grows one tile per impact from two to five, then resets.
 - Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
 - Build as many structures as you can afford on friendly land, at least seven tiles apart. Each stays until an opponent captures its center tile or depletes its 100 health points.
-- Energy builds up to 100. At the standard rate you gain 1 energy per second plus 0.5 for each Generator. Players behind the leader gain another 0.04 per second for each percentage point they trail by, up to an extra 0.85 per second.
+- Energy builds up to 100. At the standard rate you gain 1 energy per second. Generators add 0.5 times the square root of the number active. One adds 0.5 per second and four add 1 per second in total. Players behind the leader gain another 0.04 per second for each percentage point they trail by, up to an extra 0.85 per second.
 - Press **P** or **Esc** to pause, view standings or restart. **Match settings** lets you change difficulty, overtime start, energy rate and bounce limits. Choose **Practice** for idle opponents.
 
 ## Art styles
 
-**Space Age** is the default. Click the palette in the top bar to preview all ten sets of hand-shaped 3D clay models. The other sets are Soft Clay, Dino Park, Sugar Rush, Coral Reef, Flower Patch, Windup Toys, Spooky Hollow, Storybook and Snow Day.
+Click the palette in the top bar to preview the **Sorbet** or **Moonlight** clay interface. Choose **Original** for the previous navy interface. Sorbet is the default.
+
+Pick any of the ten sets of hand-shaped 3D clay models independently. **Space Age** is the default. The other sets are Soft Clay, Dino Park, Sugar Rush, Coral Reef, Flower Patch, Windup Toys, Spooky Hollow, Storybook and Snow Day.
 
 Each set has its own Cannon, Mortar, Starburst, Shotgun and Generator. The match pauses while you preview. **Apply style** updates the battlefield and build cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
 

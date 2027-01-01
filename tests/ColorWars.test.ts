@@ -197,7 +197,7 @@ describe("ColorWars deployment", () => {
   });
   it("applies one mortar splash hit per blast at the edge without hitting friendly weapons", () => {
     const a = practice("mortar");
-    const tile = a.map.ref(50, 22);
+    const tile = a.map.ref(52, 22);
     expect(a.build(RED, tile, "generator")).toBe(true);
     const target = a.cannons[1];
     until(a, () => a.impacts.some((hit) => hit.effect === "mortar"));
@@ -318,10 +318,10 @@ describe("Automatic weapons", () => {
     expect(fan(13)).toEqual(fan(13));
     expect(fan(13)).not.toEqual(fan(14));
   });
-  it("marks the closest ground for each shell and grows one ring per impact", () => {
+  it("marks two tiles past the front and grows one ring per mortar impact", () => {
     const a = practice("mortar");
     const gun = a.cannons[0];
-    expect(gun.target).toEqual({ x: 46.5, y: home.y });
+    expect(gun.target).toEqual({ x: 48.5, y: home.y });
     let previous = 0;
     for (let r = MORTAR_START; r <= MORTAR_RADIUS; r++) {
       const target = gun.target;
@@ -340,6 +340,19 @@ describe("Automatic weapons", () => {
     }
     expect(gun.radius).toBe(MORTAR_START);
     expect(a.income(RED)).toBeGreaterThan(a.income(BLUE));
+  });
+  it("lands on the last hostile tile of a narrow pocket and never overshoots a tower", () => {
+    const a = practice("mortar");
+    const gun = a.cannons[0];
+    for (const col of [27, 28, 30]) {
+      a.rounds.push(launch(RED, straight, { x: col + 0.5, y: home.y }));
+    }
+    a.step();
+    expect(a.mortarTarget(BLUE, gun.tile)).toEqual({ x: 28.5, y: home.y });
+    expect(a.build(RED, a.map.ref(27, 22), "generator")).toBe(true);
+    expect(a.mortarTarget(BLUE, gun.tile)).toEqual({ x: 27.5, y: home.y });
+    advance(a, gun.nextVolley - a.ticks);
+    expect(a.shells[0].target).toEqual(gun.target);
   });
   it("keeps a launched shell on its marker and clips a coastal blast to dry land", () => {
     const a = new Arena({ ...classicRules, opponent: 0 });
@@ -396,9 +409,9 @@ describe("Automatic weapons", () => {
     expect(a.rounds).toHaveLength(FRAGMENTS);
     expect(a.impacts.filter((f) => f.effect === "starburst")).toHaveLength(1);
     expect(a.land).toEqual(before);
-    expect(gun.hp).toBe(MAX_HP - 40);
+    expect(gun.hp).toBe(MAX_HP - 24);
     advance(a, 14);
-    expect(gun.hp).toBe(MAX_HP - 40);
+    expect(gun.hp).toBe(MAX_HP - 24);
     expect(a.map.ownerID(tile)).toBe(RED);
   });
   it("ignores its own launcher and bursts harmlessly against another friendly weapon", () => {
@@ -752,7 +765,7 @@ describe("Match outcomes", () => {
     a.build(BLUE, a.map.ref(15, 22), "cannon");
     let recaptured = false;
     const blue = new Set<number>();
-    while (!a.result && a.ticks < 90 * FPS) {
+    while (!a.result && a.ticks < 120 * FPS) {
       a.step();
       for (const { tile: t } of a.changed) {
         if (a.map.ownerID(t) === BLUE) blue.add(t);
@@ -857,6 +870,24 @@ describe("Target selection and new deployments", () => {
     expect(Math.abs(a.pods[0].dy)).toBeGreaterThan(0.14);
     advance(a, 55);
     expect(a.pods[0].x).toBeGreaterThan(46);
+  });
+  it("rewards adding generators with diminishing gains, without a hard limit", () => {
+    const a = practice("generator");
+    a.energy[BLUE] = CAPACITY;
+    let last = a.income(BLUE);
+    let previousBonus = last - 1;
+    for (const x of [23, 30, 37]) {
+      expect(a.build(BLUE, a.map.ref(x, 22), "generator")).toBe(true);
+      const rate = a.income(BLUE);
+      expect(rate).toBeGreaterThan(last);
+      expect(rate - last).toBeLessThan(previousBonus);
+      previousBonus = rate - last;
+      last = rate;
+    }
+    expect(last).toBeCloseTo(2);
+    a.rounds.push(launch(RED, straight, home));
+    a.step();
+    expect(a.income(BLUE)).toBeLessThan(last);
   });
   it("applies the Generator bonus only while active", () => {
     const a = practice("generator");

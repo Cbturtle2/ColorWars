@@ -9,6 +9,9 @@ import { weapon } from "./Art";
 import { defaultStyle, styles, type Style } from "./Style";
 
 const preference = "colorwars.structureStyle";
+const uiPreference = "colorwars.interfaceTheme";
+const interfaces = ["sorbet", "moonlight", "original"] as const;
+type Theme = (typeof interfaces)[number];
 
 export function paintIcon(
   canvas: HTMLCanvasElement,
@@ -38,31 +41,60 @@ function icon(size: number) {
   return canvas;
 }
 
-function savedStyle(): Style {
+function saved<T extends string>(
+  key: string,
+  choices: readonly T[],
+  fallback: T,
+): T {
   try {
-    const saved = localStorage.getItem(preference);
-    return styles.find((style) => style === saved) ?? defaultStyle;
+    const value = localStorage.getItem(key);
+    return choices.find((choice) => choice === value) ?? fallback;
   } catch {
-    return defaultStyle;
+    return fallback;
   }
 }
 
 export class StylePicker {
-  current = savedStyle();
+  current = saved(preference, styles, defaultStyle);
+  private theme = saved(uiPreference, interfaces, "sorbet");
+  private pendingTheme = this.theme;
   private pending = this.current;
   private readonly options = document.getElementById("styleOptions")!;
   private readonly previews = new Map<Kind, HTMLCanvasElement>();
 
-  constructor(private readonly text: (key: string) => string) {}
+  constructor(private readonly text: (key: string) => string) {
+    this.previewTheme(this.theme);
+  }
+
+  private previewTheme(theme: Theme) {
+    this.pendingTheme = theme;
+    // Original uses the base stylesheet, with all clay overrides removed.
+    const root = document.documentElement;
+    if (theme === "original") delete root.dataset.ui;
+    else root.dataset.ui = theme;
+    document
+      .querySelectorAll<HTMLButtonElement>("#uiOptions button")
+      .forEach((card) => {
+        card.setAttribute("aria-pressed", String(card.dataset.theme === theme));
+      });
+  }
+
+  cancel() {
+    this.previewTheme(this.theme);
+  }
 
   open() {
     if (!this.previews.size) this.populate();
+    this.previewTheme(this.theme);
     this.select(this.current);
   }
 
   apply() {
+    const themeChanged = this.theme !== this.pendingTheme;
+    this.theme = this.pendingTheme;
     this.current = this.pending;
     try {
+      if (themeChanged) localStorage.setItem(uiPreference, this.theme);
       localStorage.setItem(preference, this.current);
     } catch {
       // Keep the choice for this session if the browser blocks storage.
@@ -71,6 +103,18 @@ export class StylePicker {
   }
 
   private populate() {
+    const themes = document.getElementById("uiOptions")!;
+    for (const theme of interfaces) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.dataset.theme = theme;
+      const swatch = document.createElement("span");
+      swatch.setAttribute("aria-hidden", "true");
+      swatch.className = "swatch";
+      card.append(swatch, this.text(theme));
+      card.onclick = () => this.previewTheme(theme);
+      themes.append(card);
+    }
     const roster = document.getElementById("styleRoster")!;
     for (const kind of kinds) {
       const figure = document.createElement("figure");
