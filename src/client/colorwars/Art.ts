@@ -231,27 +231,12 @@ export function weapon(
   side: Side,
   bearing: number,
   recoil: number,
-  style: Style = "arcade",
+  style: Style = "clay",
   detail: Detail = "card",
 ) {
   c.save();
-  if (kind === "swarm") {
-    for (const [x, y] of [
-      [-0.58, -0.36],
-      [0.58, -0.36],
-      [0, 0.61],
-    ]) {
-      c.save();
-      c.translate(x, y);
-      c.scale(0.68, 0.68);
-      drawModel(c, kind, side, style, bearing, 0, Math.PI / 2, detail);
-      c.restore();
-    }
-  } else {
-    if (detail === "card")
-      oval(c, 0.1, 0.91, kind === "runner" ? 0.57 : 1.09, 0.26, "#08193452");
-    drawModel(c, kind, side, style, bearing, recoil, Math.PI / 4, detail);
-  }
+  if (detail === "card") oval(c, 0.1, 0.91, 1.09, 0.26, "#08193452");
+  drawModel(c, kind, side, style, bearing, recoil, detail);
   c.restore();
 }
 

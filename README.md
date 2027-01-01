@@ -1,6 +1,6 @@
 # ColorWars
 
-ColorWars is a local territory game for you and one to seven computer opponents. You command blue. Take 80% of the land or hold the largest share when the clock runs out. A tie is a draw.
+ColorWars is a local territory game for you and one to seven computer opponents. You command blue. Control **80%** of the land to win. Overtime begins after **1:30** by default. The target then falls one percentage point every three seconds, down to 1%. A tie for first keeps the game going until one player leads and meets the target.
 
 ## Play locally
 
@@ -11,41 +11,50 @@ npm run inst
 npm run dev
 ```
 
-Open [localhost:9000](http://localhost:9000). The default match is a duel. Open **Match settings**, choose **2–8 players** (including you), then select **New match**. The island grows from 3,393 land tiles for two players to 13,572 for eight, giving each player about 1,700 starting tiles. The settings show the land count before you start. All players start with 10 troops and an empty battlefield. You can take your time choosing the first position. Your first deployment starts the clock and activates the computer opponents. No account, ad network, or multiplayer server is needed.
+Open [localhost:9000](http://localhost:9000). The default match is a duel on a random island. No account, ad network, or multiplayer server is needed.
+
+## Islands
+
+In **Match settings**, select **2–8 players** including yourself. Shuffle the preview or choose a map. **New match** uses the exact coastline and starting regions shown in the preview. Land scales with player count, giving each player about 1,700 starting tiles in one connected territory.
+
+- **Lagoon** has two routes around a central lake.
+- **Crossroads** connects four lobes around a central junction.
+- **Twin Bays** has a narrow pass between opposing shores.
+- **Rapids** has several crossings over a winding river.
+- **Classic** keeps the original stepped coastline.
 
 ## Build and play
 
-Open [Art style](http://localhost:9000/?styles=1) or click the palette in the top bar to compare ten styles on all eight units. The match pauses while you preview. **Apply style** updates the battlefield and deployment cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
+Choose a card or press its key, then click or tap blue land. The Cannon starts selected. Your selection stays active until you switch. Both sides start with 10 energy and an empty board. Your first build starts the clock and activates the computer opponents.
 
-Choose **Structures** for weapons and buildings or **Troops** for mobile units, then select an item and click or tap blue land. Cannon starts selected. Your selection stays active until you switch. The keyboard shortcuts below work from any category.
+| Key | Structure | Energy |
+| --- | --------- | ------ |
+| 1   | Cannon    | 6      |
+| 2   | Mortar    | 8      |
+| 3   | Starburst | 9      |
+| 4   | Shotgun   | 8      |
+| 5   | Generator | 7      |
 
-| Key | Deployment | Troop cost |
-| --- | ---------- | ---------- |
-| 1   | Cannon     | 6          |
-| 2   | Mortar     | 8          |
-| 3   | Starburst  | 9          |
-| A   | Recruiter  | 7          |
-| S   | Barracks   | 10         |
-| Q   | Runner     | 2          |
-| W   | Bulldozer  | 6          |
-| E   | Swarm      | 5          |
-
-- Weapons automatically aim at the nearest reachable unclaimed tile, enemy tile, tower or troop. Starburst passes over land and troops until it hits a structure or water.
-- Each cannon skips tiles that friendly balls are already heading toward, including after coastal bounces. When every target is covered, the cannon waits for an opening.
+- Weapons aim automatically at the nearest reachable contested land or enemy structure. Starburst passes over land and splits into smaller balls when it hits a structure or water.
+- Cannons and Shotguns account for friendly pellets in flight when choosing their central target, including after coastal bounces. A pellet captures one tile and disappears.
+- The Shotgun fires five pellets in a fan at one fifth the Cannon’s firing rate. Each pellet does 16 damage to weapons and 8 to Generators. A Cannon pellet does 8 damage.
 - Mortars choose a fresh target for each shell. The marker shows the landing spot and blast radius. The radius grows one tile per hit, from two to eight, then starts again.
 - Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
-- Build as many weapons and buildings as you can afford on friendly land, at least seven tiles apart. A health bar appears when a structure takes damage. A structure stays until an opponent captures its center tile or depletes its 100 health points.
-- You can have 36 troops on the field and 20 in reserve. A Swarm uses ten field slots. Each Barracks sends out a free Runner every two seconds while space is available.
-- At normal recruitment speed, you gain one troop per second plus half a troop per second for each active Recruiter. Players behind the leader gain 0.04 troops per second for each percentage point they trail by, up to an extra 0.85 per second.
-- Matches last 90 seconds by default. Press **P** or **Esc** to pause, view standings or restart. **Match settings** lets you change difficulty, length, recruitment speed and bounce limits. Choose **Practice** for idle opponents.
+- Build as many structures as you can afford on friendly land, at least seven tiles apart. Each stays until an opponent captures its center tile or depletes its 100 health points.
+- Energy builds up to 20. At the standard rate you gain 1 energy per second plus 0.5 for each Generator. Players behind the leader gain another 0.04 per second for each percentage point they trail by, up to an extra 0.85 per second.
+- Press **P** or **Esc** to pause, view standings or restart. **Match settings** lets you change difficulty, overtime start, energy rate and bounce limits. Choose **Practice** for idle opponents.
+
+## Art styles
+
+**Soft Clay** is the default. Open [Art style](http://localhost:9000/?styles=1) or click the palette in the top bar to compare ten sets of five custom 3D models. The match pauses while you preview. **Apply style** updates the battlefield and build cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
 
 ## Development
 
-- Run `npm run test:colorwars` to check targeting, movement, combat, recruitment, scoring and controls.
+- Run `npm run test:colorwars` to check map generation, targeting, combat, energy, overtime, models and controls.
 - Run `npm run typecheck` to check TypeScript across the workspaces.
 - Run `npm run build` to generate the static site in `static/`, then `npm run preview` to try that build locally.
 
-[The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) projects the island, flipping tiles and projectiles in perspective. The [miniature renderer](src/client/colorwars/Miniatures.ts) builds troops, buildings and weapons from 3D geometry, shades their visible surfaces and caches poses for use on canvas. Styles change only the visuals.
+[The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) projects the island, flipping tiles and projectiles in perspective. The [miniature renderer](src/client/colorwars/Miniatures.ts) builds weapons and Generators from 3D geometry, shades their visible surfaces and caches poses for use on canvas. Styles change only the visuals.
 
 The original multiplayer code remains in the repository for reference. The ColorWars entry point does not load it. The static build includes only the assets in `public/` and the imported client modules.
 

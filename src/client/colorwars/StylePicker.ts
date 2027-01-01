@@ -8,13 +8,7 @@ import {
 import { weapon } from "./Art";
 import { styles, type Style } from "./Style";
 
-const preference = "colorwars.style";
-const bearings: Partial<Record<Kind, number>> = {
-  cannon: 0.52,
-  runner: Math.PI / 4,
-  swarm: 1.18,
-  bulldozer: 0.7,
-};
+const preference = "colorwars.structureStyle";
 
 export function paintIcon(
   canvas: HTMLCanvasElement,
@@ -27,7 +21,14 @@ export function paintIcon(
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, size, size);
   c.setTransform(size / 3, 0, 0, size / 3, size / 2, size / 2);
-  weapon(c, kind, side, bearings[kind] ?? 0, 0, style);
+  weapon(
+    c,
+    kind,
+    side,
+    kind === "cannon" || kind === "shotgun" ? 0.52 : 0,
+    0,
+    style,
+  );
 }
 
 function icon(size: number) {
@@ -39,10 +40,15 @@ function icon(size: number) {
 
 function savedStyle(): Style {
   try {
-    const saved = localStorage.getItem(preference);
-    return styles.find((style) => style === saved) ?? "arcade";
+    let saved = localStorage.getItem(preference);
+    if (!saved) {
+      // Preserve earlier style choices, except the previous default.
+      saved = localStorage.getItem("colorwars.style");
+      if (saved === "arcade") return "clay";
+    }
+    return styles.find((style) => style === saved) ?? "clay";
   } catch {
-    return "arcade";
+    return "clay";
   }
 }
 
@@ -90,8 +96,8 @@ export class StylePicker {
       samples.className = "styleFigures";
       for (const [kind, side] of [
         ["cannon", BLUE],
-        ["runner", RED],
-        ["barracks", 3],
+        ["starburst", RED],
+        ["generator", 3],
       ] as const) {
         const canvas = icon(144);
         paintIcon(canvas, kind, style, side);

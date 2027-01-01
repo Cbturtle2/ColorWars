@@ -4,11 +4,11 @@ import {
   RED,
   type Kind,
   type Side,
-  structureKinds,
-  troopKinds,
-  MAX_TROOPS,
+  kinds,
   weapons,
-  islandLandTiles,
+  mapNames,
+  makeIsland,
+  OVERTIME_STEP_SECONDS,
   CAPACITY,
   GOAL,
   FPS,
@@ -46,9 +46,7 @@ const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
 const stylePicker = new StylePicker(text);
 const scores = new Map<Side, HTMLElement>();
-const limits = { maxTroops: MAX_TROOPS };
-put("recruit", text("recruit", limits));
-put("win", text("win", { goal: GOAL }));
+put("overtimeRule", text("overtimeRule", { step: OVERTIME_STEP_SECONDS }));
 let game: Arena;
 let board: Board;
 let feedback = "";
@@ -58,62 +56,41 @@ let accumulator = 0;
 let lastFrame = performance.now();
 let sheet = "" as "help" | "settings" | "styles" | "pause" | "end" | "";
 const modes = el("modes");
-const categories = [
-  { id: "structures", items: structureKinds, keys: "123as" },
-  { id: "troops", items: troopKinds, keys: "qwe" },
-].map(({ id, items, keys }) => ({
-  id,
-  tab: el(id + "Tab"),
-  items,
-  keys,
-  selected: items[0] as Kind,
-}));
-type Category = (typeof categories)[number];
 const shortcuts = new Map<string, () => void>();
-const buttons = categories.flatMap((category) => {
-  category.tab.onclick = () => choose(category, category.selected);
-  return category.items.map((kind, i) => {
-    const shortcut = category.keys[i];
-
-    const b = document.createElement("button");
-    b.className = "choice";
-    b.setAttribute("aria-keyshortcuts", shortcut);
-    const icon = document.createElement("canvas");
-    icon.className = "unitIcon";
-    icon.width = icon.height = 144;
-    icon.setAttribute("aria-hidden", "true");
-    paintIcon(icon, kind, stylePicker.current);
-    const info = document.createElement("span");
-    info.className = "text";
-    const title = document.createElement("span");
-    title.textContent = text(kind);
-    const cost = document.createElement("small");
-    cost.textContent = text("cost", { cost: weapons[kind].cost });
-    const key = document.createElement("kbd");
-    key.setAttribute("aria-hidden", "true");
-    key.textContent = shortcut.toUpperCase();
-    info.append(title, cost);
-    b.append(icon, info, key);
-    const activate = () => choose(category, kind);
-    shortcuts.set(shortcut, activate);
-    b.addEventListener("click", activate);
-    modes.append(b);
-    return { b, kind, category, icon };
-  });
+const buttons = kinds.map((kind, i) => {
+  const shortcut = String(i + 1);
+  const b = document.createElement("button");
+  b.className = "choice";
+  b.setAttribute("aria-keyshortcuts", shortcut);
+  const icon = document.createElement("canvas");
+  icon.className = "unitIcon";
+  icon.width = icon.height = 144;
+  icon.setAttribute("aria-hidden", "true");
+  paintIcon(icon, kind, stylePicker.current);
+  const info = document.createElement("span");
+  info.className = "text";
+  const title = document.createElement("span");
+  title.textContent = text(kind);
+  const cost = document.createElement("small");
+  cost.textContent = text("cost", { cost: weapons[kind].cost });
+  const key = document.createElement("kbd");
+  key.setAttribute("aria-hidden", "true");
+  key.textContent = shortcut;
+  info.append(title, cost);
+  b.append(icon, info, key);
+  const activate = () => choose(kind);
+  shortcuts.set(shortcut, activate);
+  b.addEventListener("click", activate);
+  modes.append(b);
+  return { b, kind, icon };
 });
 
-function choose(category: Category, kind: Kind, preview = true) {
-  board.kind = category.selected = kind;
+function choose(kind: Kind, preview = true) {
+  board.kind = kind;
   board.showSites = preview;
   feedbackUntil = 0;
-  modes.dataset.category = category.id;
-  modes.setAttribute("aria-labelledby", category.tab.id);
-  for (const group of categories)
-    group.tab.setAttribute("aria-pressed", String(group === category));
-  for (const item of buttons) {
-    item.b.hidden = item.category !== category;
+  for (const item of buttons)
     item.b.setAttribute("aria-pressed", String(item.kind === kind));
-  }
 }
 
 function playerName(side: Side) {
@@ -170,26 +147,49 @@ function showStandings() {
   }
 }
 
-function start(rules: Rules) {
-  game = new Arena(rules, Math.floor(performance.now()));
+function nextIsland(map: number, previousPreview?: number) {
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const options = mapNames
+    .map((_, id) => id)
+    .filter((id) => id && id !== game?.mapId && id !== previousPreview);
+  return { mapId: map || options[seed % options.length], seed };
+}
+
+function clock(seconds: number) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function start(rules: Rules, island = nextIsland(rules.map)) {
+  game = new Arena(rules, island.seed, island.mapId);
   board = new Board(canvas, game);
   board.style = stylePicker.current;
-  for (const group of categories) group.selected = group.items[0];
-  choose(categories[0], structureKinds[0], false);
+  choose(kinds[0], false);
   time = 1;
   feedbackUntil = 0;
   accumulator = 0;
   setupScores();
   put("playersTitle", text("playerCount", { count: game.players.length }));
+  put("playersInfo", text(mapNames[game.mapId]));
+  el("playersButton").title = text("settings");
   put("enemy", text(rules.opponent === 0 ? "training" : "cpu"));
-  put("goal", text("goal", { goal: GOAL }));
+  el("clock").title = text("overtimeAt", { time: clock(rules.seconds) });
+  put(
+    "win",
+    text("win", {
+      goal: GOAL,
+      time: clock(rules.seconds),
+      step: OVERTIME_STEP_SECONDS,
+    }),
+  );
   put("max", "/ " + CAPACITY);
   hide();
   hud();
 }
 function hud() {
-  const left = game.secondsLeft;
-  put("time", Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
+  const elapsed = game.elapsedSeconds;
+  put("time", clock(elapsed));
+  put("goal", text("goal", { goal: game.goal }));
+  el("overtime").toggleAttribute("hidden", elapsed < game.rules.seconds);
   if (scores.size) {
     for (const [side, value] of scores) {
       const pct = game.percent(side).toFixed(1) + "%";
@@ -205,29 +205,23 @@ function hud() {
       el(bar).style.width = pct + "%";
     }
   }
-  const stock = game.troops[BLUE];
-  put("troops", String(Math.floor(stock)));
+  const stock = game.energy[BLUE];
+  put("energy", String(Math.floor(stock)));
   put("gain", "+" + game.income(BLUE).toFixed(2) + "/s");
   el("fill").style.width = (stock / CAPACITY) * 100 + "%";
-  const count = game.count(BLUE);
-  const units = game.unitCount(BLUE);
-  for (const { b, kind } of buttons) {
-    if (!b.hidden) b.classList.toggle("low", !!game.weaponError(BLUE, kind));
-  }
-  put("structureCount", text("count", { count }));
-  put("troopCount", text("troopCount", { ...limits, count: units }));
+  for (const { b, kind } of buttons)
+    b.classList.toggle("low", !!game.weaponError(BLUE, kind));
   let hint = "";
   if (feedbackUntil > time) hint = feedback;
   else if (!game.land[BLUE]) hint = text("noLand");
   else if (!game.started && !board.showSites) hint = text("ready");
-  else if (game.started && !count && !units && !board.showSites)
+  else if (game.started && !board.showSites && !game.count(BLUE))
     hint = text("rebuild");
   put("hint", hint);
 }
 
 function notify(key: string) {
   feedback = text(key, {
-    ...limits,
     cost: weapons[board.kind].cost,
     unit: text(board.kind),
   });
@@ -243,8 +237,7 @@ canvas.addEventListener("click", (e) => {
   if (sheet || game.result) return;
   const tile = board.tileAt(e.clientX, e.clientY);
   const error =
-    game.placementError(BLUE, tile, board.kind) ??
-    game.weaponError(BLUE, board.kind);
+    game.placementError(BLUE, tile) ?? game.weaponError(BLUE, board.kind);
   if (error) notify(error);
   else if (game.build(BLUE, tile, board.kind)) {
     clearPreview();
@@ -265,14 +258,43 @@ el("playersButton").onclick = () => {
 };
 
 const select = (name: string) => el(name) as HTMLSelectElement;
-function showIslandSize() {
-  const count = islandLandTiles(Number(select("players").value));
+for (const [id, name] of mapNames.entries())
+  select("map").add(new Option(text(name), String(id)));
+
+let preview: ReturnType<typeof nextIsland>;
+function showIsland() {
+  const map = makeIsland(
+    Number(select("players").value),
+    preview.mapId,
+    preview.seed,
+  );
+  put("islandName", text(mapNames[preview.mapId]));
   put(
     "islandSize",
-    text("islandSize", { count: count.toLocaleString("en-US") }),
+    text("islandSize", { count: map.numLandTiles().toLocaleString("en-US") }),
   );
+  const overview = el("mapPreview") as HTMLCanvasElement;
+  overview.width = map.width();
+  overview.height = map.height();
+  const c = overview.getContext("2d")!;
+  for (let tile = 0; tile < map.width() * map.height(); tile++) {
+    if (!map.isLand(tile)) continue;
+    c.fillStyle = team[map.ownerID(tile)];
+    c.fillRect(map.x(tile), map.y(tile), 1, 1);
+  }
 }
-select("players").addEventListener("change", showIslandSize);
+
+function changeMap() {
+  preview = nextIsland(Number(select("map").value), preview?.mapId);
+  showIsland();
+}
+select("map").addEventListener("change", changeMap);
+select("players").addEventListener("change", showIsland);
+el("shuffle").onclick = () => {
+  select("map").value = "0";
+  changeMap();
+};
+
 function hide() {
   sheet = "";
   modal.close();
@@ -283,6 +305,7 @@ function show(page: Exclude<typeof sheet, "">) {
   clearPreview();
   sheet = page;
   modal.classList.toggle("stylesSheet", page === "styles");
+  modal.classList.toggle("settingsSheet", page === "settings");
   el("stylePicker").hidden = page !== "styles";
   if (page === "styles") stylePicker.open();
   el("close").hidden = page === "end";
@@ -297,15 +320,15 @@ function show(page: Exclude<typeof sheet, "">) {
   if (page === "settings") {
     for (const key of Object.keys(defaultRules) as (keyof Rules)[])
       select(key).value = String(game.rules[key]);
-    showIslandSize();
+    changeMap();
   }
   if (page === "end") {
     const { winner, reason } = game.result!;
     put(
       "title",
-      winner !== 0 && winner !== BLUE && standings
+      winner !== BLUE && standings
         ? text("winner", { name: playerName(winner) })
-        : text(winner === 0 ? "tie" : winner === BLUE ? "winText" : "loseText"),
+        : text(winner === BLUE ? "winText" : "loseText"),
     );
     put(
       "summary",
@@ -354,7 +377,7 @@ el("primary").onclick = () => {
     const r = { ...defaultRules };
     for (const k of Object.keys(r) as (keyof Rules)[])
       r[k] = Number(select(k).value);
-    start(r);
+    start(r, preview);
   } else if (sheet === "end") start(game.rules);
   else hide();
 };

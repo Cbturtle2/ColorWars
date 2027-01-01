@@ -3,7 +3,7 @@ import {
   BLUE,
   RED,
   FPS,
-  MAX_TROOPS,
+  mapNames,
   weapons,
   kinds,
   defaultRules,
@@ -22,6 +22,7 @@ import { Board } from "../../src/client/colorwars/Board";
 import { IslandView } from "../../src/client/colorwars/IslandView";
 import { miniature } from "../../src/client/colorwars/Miniatures";
 import { Model } from "../../src/client/colorwars/Model";
+import { team } from "../../src/client/colorwars/Palette";
 import { styles } from "../../src/client/colorwars/Style";
 import { StylePicker } from "../../src/client/colorwars/StylePicker";
 
@@ -43,8 +44,8 @@ describe("3D miniatures", () => {
   it.each(kinds)("renders %s with team markings in every style", (kind) => {
     const size = 64;
     for (const style of styles) {
-      const blue = miniature(kind, BLUE, style, size, 0.64, 0, 0);
-      const red = miniature(kind, RED, style, size, 0.64, 0, 0);
+      const blue = miniature(kind, BLUE, style, size, 0.64, 0);
+      const red = miniature(kind, RED, style, size, 0.64, 0);
       let drawn = 0,
         colored = 0;
       for (let p = 0; p < blue.length; p += 4) {
@@ -56,6 +57,30 @@ describe("3D miniatures", () => {
       expect(colored, style).toBeGreaterThan(drawn * 0.04);
     }
   });
+
+  it.each(kinds)(
+    "gives %s ten distinct silhouettes at the same angle",
+    (kind) => {
+      // Compare coverage only. Changing a palette or surface material alone
+      // should never count as a new silhouette.
+      const masks = styles.map((style) =>
+        miniature(kind, BLUE, style, 64, 0.55, 0)
+          .filter((_, i) => i % 4 === 3)
+          .map((alpha) => Number(alpha > 0)),
+      );
+      for (const [i, mask] of masks.entries()) {
+        for (let j = 0; j < i; j++) {
+          const different = mask.reduce(
+            (sum, bit, p) => sum + Number(bit !== masks[j][p]),
+            0,
+          );
+          expect(different, styles[i] + " vs " + styles[j]).toBeGreaterThan(
+            mask.length * 0.03,
+          );
+        }
+      }
+    },
+  );
 });
 
 it.each([false, true])(
@@ -149,6 +174,11 @@ it.each([2, 5, 8])(
 describe("ColorWars controls", () => {
   const el = (id: string) => document.getElementById(id)!;
   const click = (id: string) => el(id).click();
+  const change = (id: string, value: number) => {
+    const input = el(id) as HTMLSelectElement;
+    input.value = String(value);
+    input.dispatchEvent(new Event("change"));
+  };
   const key = (key: string) =>
     window.dispatchEvent(new KeyboardEvent("keydown", { key }));
   const clickTile = (col: number) =>
@@ -175,6 +205,8 @@ describe("ColorWars controls", () => {
   let frame: FrameRequestCallback;
   let modal: HTMLDialogElement;
   let players: HTMLSelectElement;
+  let previewPixels: string[];
+  let initialMap: number;
 
   beforeAll(async () => {
     const html = readFileSync("index.html", "utf8");
@@ -192,10 +224,24 @@ describe("ColorWars controls", () => {
     };
     const art = await import("../../src/client/colorwars/Art");
     vi.spyOn(art, "weapon").mockImplementation(() => {});
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    const preview = el("mapPreview") as HTMLCanvasElement;
+    const iconContext = {
       setTransform: vi.fn(),
       clearRect: vi.fn(),
-    } as unknown as CanvasRenderingContext2D);
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      function (this: HTMLCanvasElement) {
+        if (this !== preview) return iconContext;
+        previewPixels = new Array(preview.width * preview.height).fill("");
+        const context = {
+          fillStyle: "",
+          fillRect(x: number, y: number) {
+            previewPixels[y * preview.width + x] = context.fillStyle;
+          },
+        };
+        return context as unknown as CanvasRenderingContext2D;
+      },
+    );
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -224,11 +270,15 @@ describe("ColorWars controls", () => {
     await import("../../src/client/colorwars/Main");
     linkedToStyles = modal.open && !el("stylePicker").hidden;
     click("close");
+    frame(performance.now());
+    initialMap = game.rules.map;
     history.replaceState(null, "", url);
   });
   beforeEach(() => {
     click("settings");
     players.value = "2";
+    change("seconds", defaultRules.seconds);
+    change("map", mapNames.indexOf("classic"));
     click("primary");
     frame(performance.now());
   });
@@ -248,22 +298,13 @@ describe("ColorWars controls", () => {
     expect(el("title").textContent).toBe("Art style");
     expect(el("primary").textContent).toBe("Apply style");
     expect(el("styleOptions").children).toHaveLength(10);
-    expect(el("styleRoster").querySelectorAll("canvas")).toHaveLength(8);
+    expect(el("styleRoster").querySelectorAll("canvas")).toHaveLength(5);
     expect(
       Array.from(
         el("styleRoster").querySelectorAll("figcaption"),
         (caption) => caption.textContent,
       ),
-    ).toEqual([
-      "Cannon",
-      "Mortar",
-      "Starburst",
-      "Recruiter",
-      "Barracks",
-      "Runner",
-      "Bulldozer",
-      "Swarm",
-    ]);
+    ).toEqual(["Cannon", "Mortar", "Starburst", "Shotgun", "Generator"]);
     storage.setItem.mockClear();
     for (const style of styles) {
       const option = card(style);
@@ -276,18 +317,18 @@ describe("ColorWars controls", () => {
       ).toHaveLength(1);
       frame(performance.now() + 100);
       expect(game.ticks).toBe(tick);
-      expect(renderedStyle).toBe("arcade");
+      expect(renderedStyle).toBe("clay");
     }
     click("close");
     expect(modal.open).toBe(false);
     click("styles");
-    expect(card("arcade").getAttribute("aria-pressed")).toBe("true");
-    card("clay").click();
+    expect(card("clay").getAttribute("aria-pressed")).toBe("true");
+    card("arcade").click();
     modal.dispatchEvent(new Event("cancel", { cancelable: true }));
     expect(modal.open).toBe(false);
     expect(storage.setItem).not.toHaveBeenCalled();
     frame(performance.now());
-    expect(renderedStyle).toBe("arcade");
+    expect(renderedStyle).toBe("clay");
     expect(game).toBe(match);
     expect(game.count(BLUE)).toBe(1);
     expect(selected()?.textContent).toContain("Starburst");
@@ -296,7 +337,7 @@ describe("ColorWars controls", () => {
   it("applies the style to the board and every deployment icon without restarting", async () => {
     const art = await import("../../src/client/colorwars/Art");
     const match = game;
-    key("q");
+    key("5");
     clickTile(15);
     click("styles");
     card("neon").click();
@@ -304,14 +345,17 @@ describe("ColorWars controls", () => {
     paint.mockClear();
     click("primary");
     expect(modal.open).toBe(false);
-    expect(storage.setItem).toHaveBeenLastCalledWith("colorwars.style", "neon");
+    expect(storage.setItem).toHaveBeenLastCalledWith(
+      "colorwars.structureStyle",
+      "neon",
+    );
     expect(paint.mock.calls.map((args) => [args[1], args[5]])).toEqual(
       kinds.map((kind) => [kind, "neon"]),
     );
     frame(performance.now());
     expect(game).toBe(match);
     expect(renderedStyle).toBe("neon");
-    expect(selected()?.textContent).toContain("Runner");
+    expect(selected()?.textContent).toContain("Generator");
     click("settings");
     expect(el("stylePicker").hidden).toBe(true);
     click("primary");
@@ -320,21 +364,25 @@ describe("ColorWars controls", () => {
     expect(renderedStyle).toBe("neon");
     click("styles");
     expect(card("neon").getAttribute("aria-pressed")).toBe("true");
-    card("arcade").click();
+    card("clay").click();
     click("primary");
   });
 
   it("validates saved styles and tolerates blocked browser storage", () => {
     const picker = () => new StylePicker((key) => key);
-    storage.getItem.mockReturnValueOnce("wood");
+    storage.getItem.mockReturnValueOnce(null).mockReturnValueOnce("wood");
     expect(picker().current).toBe("wood");
-    storage.getItem.mockReturnValueOnce("unknown");
+    storage.getItem.mockReturnValueOnce(null).mockReturnValueOnce("arcade");
+    expect(picker().current).toBe("clay");
+    storage.getItem.mockReturnValueOnce("arcade");
     expect(picker().current).toBe("arcade");
+    storage.getItem.mockReturnValueOnce("unknown");
+    expect(picker().current).toBe("clay");
     const blocked = () => {
       throw new Error("Unavailable");
     };
     storage.getItem.mockImplementationOnce(blocked);
-    expect(picker().current).toBe("arcade");
+    expect(picker().current).toBe("clay");
     storage.setItem.mockImplementationOnce(blocked);
     click("styles");
     card("ink").click();
@@ -343,103 +391,93 @@ describe("ColorWars controls", () => {
     expect(renderedStyle).toBe("ink");
     click("styles");
     expect(card("ink").getAttribute("aria-pressed")).toBe("true");
-    card("arcade").click();
+    card("clay").click();
     click("primary");
   });
 
-  it("keeps a weapon selected across successful clicks and low troop warnings", () => {
+  it("keeps a weapon selected across successful clicks and low energy warnings", () => {
     const picks = visible();
     expect(picks).toHaveLength(5);
     expect(picks.every((b) => !b.title)).toBe(true);
     picks[1].click();
     picks[1].click();
     clickTile(12);
-    expect(game.troops[BLUE]).toBe(2);
+    expect(game.energy[BLUE]).toBe(2);
     clickTile(24);
+    frame(performance.now());
+    expect(el("hint").textContent).toContain("8 energy");
+    expect(selected()?.classList.contains("low")).toBe(true);
     expect(game.count(BLUE)).toBe(1);
-    game.troops[BLUE] = 8;
+    game.energy[BLUE] = 8;
     clickTile(24);
     expect(game.cannons.map((g) => g.kind)).toEqual(["mortar", "mortar"]);
-    expect(game.troops[BLUE]).toBe(0);
+    expect(game.energy[BLUE]).toBe(0);
     picks[2].click();
-    game.troops[BLUE] = 9;
+    game.energy[BLUE] = 9;
     clickTile(36);
     expect(game.cannons[2].kind).toBe("starburst");
-    expect(game.troops[BLUE]).toBe(0);
+    expect(game.energy[BLUE]).toBe(0);
   });
 
-  it("offers only the eight active cards and keeps each tab’s last selection", () => {
-    const labels = () =>
-      visible().map((b) => b.querySelector(".text > span")?.textContent);
-    expect(document.querySelectorAll("#categories button")).toHaveLength(2);
-    expect(labels()).toEqual([
-      "Cannon",
-      "Mortar",
-      "Starburst",
-      "Recruiter",
-      "Barracks",
-    ]);
-    expect(kinds).toHaveLength(8);
+  it("offers five direct build shortcuts with energy costs", () => {
+    expect(document.getElementById("categories")).toBeNull();
+    expect(
+      visible().map((b) => b.querySelector(".text > span")?.textContent),
+    ).toEqual(["Cannon", "Mortar", "Starburst", "Shotgun", "Generator"]);
     for (const [index, kind] of kinds.entries()) {
-      const shortcut = "123asqwe"[index];
+      const shortcut = String(index + 1);
       key(shortcut);
       expect(selected()?.getAttribute("aria-keyshortcuts")).toBe(shortcut);
       expect(selected()?.querySelector("small")?.textContent).toBe(
-        weapons[kind].cost + " troops",
+        weapons[kind].cost + " energy",
       );
       expect(selected()?.title).toBe("");
       expect(selected()?.hasAttribute("aria-description")).toBe(false);
     }
-    expect(labels()).toEqual(["Runner", "Bulldozer", "Swarm"]);
-    expect(selected()?.textContent).toContain("Swarm");
-    click("structuresTab");
-    expect(selected()?.textContent).toContain("Barracks");
-    click("troopsTab");
-    expect(selected()?.textContent).toContain("Swarm");
-    key("1");
-    expect(selected()?.textContent).toContain("Cannon");
+    key("q");
+    expect(selected()?.textContent).toContain("Generator");
+    clickTile(12);
+    frame(performance.now());
+    expect(game.cannons[0].kind).toBe("generator");
+    expect(el("energy").textContent).toBe("3");
+    expect(el("gain").textContent).toBe("+1.50/s");
   });
 
-  it("allows more than six structures and keeps both counts on their own tabs", () => {
+  it("supports more than six structures", () => {
     for (const col of [3, 10, 17, 24, 31, 38, 45]) {
-      game.troops[BLUE] = 10;
+      game.energy[BLUE] = 10;
       clickTile(col);
     }
-    game.troops[BLUE] = 10;
+    game.energy[BLUE] = 10;
     frame(performance.now());
     expect(game.count(BLUE)).toBe(7);
-    expect(el("structureCount").textContent).toBe("7 built");
-    expect(el("troopCount").textContent).toBe("0/" + MAX_TROOPS);
-    expect(el("playersInfo").textContent).toBe("Match settings");
     expect(selected()?.classList.contains("low")).toBe(false);
-    click("troopsTab");
-    clickTile(16);
-    frame(performance.now());
-    expect(el("structureCount").textContent).toBe("7 built");
-    expect(el("troopCount").textContent).toBe("1/" + MAX_TROOPS);
-    expect(el("playersInfo").textContent).toBe("Match settings");
   });
 
-  it("deploys troops on occupied friendly tiles and tracks their separate cap", () => {
-    key("A");
-    clickTile(16);
-    expect(game.cannons[0].kind).toBe("recruiter");
-    click("troopsTab");
-    clickTile(16);
-    expect(game.unitCount(BLUE)).toBe(1);
-    expect(game.count(BLUE)).toBe(1);
-    for (let i = 1; i < MAX_TROOPS; i++) {
-      game.troops[BLUE] = 10;
-      clickTile(16);
-    }
-    expect(game.unitCount(BLUE)).toBe(MAX_TROOPS);
-    clickTile(16);
+  it("counts up through overtime and updates the goal without forcing a draw", () => {
+    expect(el("time").textContent).toBe("0:00");
+    expect(el("goal").textContent).toBe("Goal 80%");
+    expect(el("overtime").hidden).toBe(true);
+    click("settings");
+    change("seconds", 60);
+    click("primary");
     frame(performance.now());
-    expect(el("hint").textContent).toContain(String(MAX_TROOPS));
-    expect(selected()?.classList.contains("low")).toBe(true);
-    click("structuresTab");
-    frame(performance.now());
-    expect(selected()?.classList.contains("low")).toBe(false);
+    key("5");
+    clickTile(12);
+    game.ticks = 60 * FPS - 1;
+    frame(performance.now() + 50);
+    expect(el("time").textContent).toBe("1:00");
+    expect(el("overtime").hidden).toBe(false);
+    expect(el("goal").textContent).toBe("Goal 80%");
+    game.ticks = 63 * FPS - 1;
+    frame(performance.now() + 100);
+    expect(el("time").textContent).toBe("1:03");
+    expect(el("goal").textContent).toBe("Goal 79%");
+    game.ticks = 300 * FPS - 1;
+    frame(performance.now() + 150);
+    expect(el("goal").textContent).toBe("Goal 1%");
+    expect(modal.open).toBe(false);
+    expect(game.result).toBeNull();
   });
 
   it("closes settings without applying changes, resetting selection or restarting", () => {
@@ -465,7 +503,8 @@ describe("ColorWars controls", () => {
 
   it("returns to the results when closing settings after a match", () => {
     clickTile(12);
-    game.ticks = game.rules.seconds * FPS - 1;
+    game.land[BLUE] = game.map.numLandTiles();
+    game.land[RED] = 0;
     frame(performance.now() + 50);
     expect(el("summary").hidden).toBe(false);
     click("secondary");
@@ -479,7 +518,7 @@ describe("ColorWars controls", () => {
   });
 
   it("previews island size and resets the selection on a new match", () => {
-    click("troopsTab");
+    key("5");
     click("playersButton");
     expect(players.value).toBe("2");
     const preview = el("islandSize");
@@ -491,9 +530,49 @@ describe("ColorWars controls", () => {
     click("primary");
     frame(performance.now());
     expect(document.querySelectorAll(".scores .badge")).toHaveLength(8);
-    clickTile(16);
     expect(game.players).toHaveLength(8);
     expect(game.map.numLandTiles()).toBe(13572);
-    expect(game.cannons[0].kind).toBe("cannon");
+    expect(selected()?.textContent).toContain("Cannon");
+  });
+
+  it("matches the shuffled preview including terrain, ownership, and player count", () => {
+    expect(initialMap).toBe(0);
+    click("settings");
+    const maps = el("map") as HTMLSelectElement;
+    expect(Array.from(maps.options, (o) => o.text)).toEqual([
+      "Random",
+      "Lagoon",
+      "Crossroads",
+      "Twin Bays",
+      "Rapids",
+      "Classic",
+    ]);
+    change("map", 0);
+    const previous = el("islandName").textContent;
+    click("shuffle");
+    const title = el("islandName").textContent;
+    expect(title).not.toBe(previous);
+    expect(title).not.toBe("Classic");
+    change("players", 5);
+    expect(el("islandName").textContent).toBe(title);
+    const count = el("islandSize").textContent;
+    click("primary");
+    frame(performance.now());
+    expect(game.players).toHaveLength(5);
+    expect(game.rules.map).toBe(0);
+    expect(el("playersInfo").textContent).toBe(title);
+    expect(count).toBe(
+      game.map.numLandTiles().toLocaleString("en-US") + " land tiles",
+    );
+    const pixels = Array.from({ length: game.tileCount }, (_, t) =>
+      game.map.isLand(t) ? team[game.map.ownerID(t)] : "",
+    );
+    expect(previewPixels).toEqual(pixels);
+    const first = game.mapId;
+    click("pause");
+    click("secondary");
+    frame(performance.now());
+    expect(game.mapId).not.toBe(first);
+    expect(game.rules.map).toBe(0);
   });
 });

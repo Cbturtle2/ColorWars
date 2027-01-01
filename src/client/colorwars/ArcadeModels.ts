@@ -1,3 +1,4 @@
+import type { Kind } from "@openfront/engine-lib/colorwars/Arena";
 import type { Model, Vertex } from "./Model";
 
 // Steel plinth, turntable, inlaid team band and anchor bolts.
@@ -40,6 +41,30 @@ function cannon(m: Model, kick: number) {
   m.tube("gold", at(1), at(1.22), 0.495, 0.5, 0, 0.285);
   m.tube("ink", at(0.65), at(0.67), 0.295);
   m.tube("ink", at(1.22), at(1.24), 0.377, 0.374, 0, 0.288);
+}
+
+// A pair of short, flared bores slide back together through the pump
+// handle. The tall fins distinguish this turret from behind.
+function shotgun(m: Model, kick: number) {
+  m.box("shade", 0, -0.14, 0.83, 1.73, 1.13, 0.6, 0.2);
+  m.box("team", 0, -0.35, 1.2, 1.82, 0.96, 0.96, 0.22);
+  m.box("gold", 0, 0.57, 0.88, 1.58, 0.45, 0.26, 0.11);
+  for (const s of [-1, 1]) {
+    m.box("gold", 0.72 * s, -0.55, 1.56, 0.16, 0.52, 0.56, 0.07);
+    m.tube("ink", [s * 0.77, -0.09, 1.04], [s * 0.94, -0.09, 1.04], 0.34);
+    m.tube("orange", [s * 0.94, -0.09, 1.04], [s * 0.99, -0.09, 1.04], 0.235);
+    const at = (y: number): Vertex => [
+      s * 0.435,
+      y - 0.22 * kick,
+      1.26 + 0.09 * y,
+    ];
+    m.tube("ink", at(-0.22), at(0.12), 0.425);
+    m.tube("team", at(0.12), at(0.78), 0.4, 0.34);
+    m.tube("orange", at(0.52), at(0.68), 0.385);
+    m.tube("ink", at(0.74), at(0.8), 0.35);
+    m.tube("gold", at(0.76), at(1.05), 0.34, 0.43, 0, 0.23);
+    m.tube("ink", at(1.05), at(1.09), 0.34, 0.33, 0, 0.23);
+  }
 }
 
 function mortar(m: Model, kick: number) {
@@ -90,14 +115,70 @@ function starburst(m: Model, spin: number, kick: number) {
   m.ball("team", ...star(0, 0, 0.39), 0.321, 0.293, 0.321);
 }
 
-export function weaponModel(
+// The raised badge tilts up toward the camera to keep the bolt legible.
+function powerBadge(m: Model) {
+  m.tube("shade", [0, 0.16, 0.57], [0, 0.68, 0.765], 0.64, 0.69);
+  m.tube("light", [0, 0.68, 0.765], [0, 0.72, 0.78], 0.69, 0.65);
+  m.tube("ink", [0, 0.72, 0.78], [0, 0.74, 0.7875], 0.59);
+  const bolt = [
+    [-0.07, 0.4],
+    [0.29, 0.4],
+    [0.03, 0.1],
+    [0.39, 0.1],
+    [-0.21, -0.47],
+    [-0.06, -0.1],
+    [-0.38, -0.1],
+  ];
+  const layer = (y: number) =>
+    bolt.map(([x, z]): Vertex => [x, y - 0.375 * z, 0.79 + z]);
+  const back = layer(0.73);
+  const face = layer(0.82);
+  for (let i = 0; i < face.length; i++) {
+    const j = (i + 1) % face.length;
+    m.face("orange", back[i], back[j], face[j], face[i]);
+  }
+  const [a, b, c, d, e, f, g] = face;
+  m.face("gold", a, b, c, g);
+  m.face("gold", g, c, d, f);
+  m.face("gold", d, e, f);
+}
+
+function generator(m: Model) {
+  // Insulated base, rounded metal housing and cooling vents.
+  m.box("ink", 0, -0.11, 0.15, 1.96, 1.36, 0.3, 0.1);
+  m.box("team", 0, -0.12, 0.77, 1.87, 1.23, 1.24, 0.14);
+  m.box("shade", 0, -0.12, 1.21, 1.91, 1.28, 0.16);
+  m.box("team", 0, -0.12, 1.32, 1.96, 1.34, 0.22, 0.09);
+  for (const z of [0.55, 0.76, 0.97]) {
+    m.box("shade", -0.925, -0.12, z, 0.085, 0.68, 0.105);
+  }
+  m.box("shade", 0, 0.265, 1.43, 0.78, 0.22, 0.07);
+  for (const x of [-0.22, 0, 0.22]) {
+    m.box("glass", x, 0.265, 1.475, 0.16, 0.14, 0.055);
+  }
+  // A pair of ribbed ceramic insulators and metal terminals.
+  for (const x of [-0.53, 0.53]) {
+    const y = -0.19;
+    m.tube("ink", [x, y, 1.41], [x, y, 1.54], 0.37, 0.32);
+    m.tube("steel", [x, y, 1.5], [x, y, 1.92], 0.18);
+    for (const z of [1.53, 1.71]) {
+      m.tube("white", [x, y, z], [x, y, z + 0.11], 0.32, 0.26);
+    }
+    m.ball("gold", x, y, 1.94, 0.238, 0.238, 0.19);
+  }
+  powerBadge(m);
+}
+
+export function arcadeModel(
   m: Model,
-  kind: "cannon" | "mortar" | "starburst",
+  kind: Kind,
   spin: number,
   recoil: number,
 ) {
+  if (kind === "generator") return generator(m);
   base(m);
   if (kind === "cannon") cannon(m, recoil);
+  else if (kind === "shotgun") shotgun(m, recoil);
   else if (kind === "mortar") mortar(m, recoil);
   else starburst(m, spin, recoil);
 }

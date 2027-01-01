@@ -8,6 +8,7 @@ export interface Round extends Point {
   row: number;
   banks: number;
   side: Side;
+  shotgun?: boolean;
 }
 
 export function launch(side: Side, direction: Point, origin: Point): Round {
@@ -91,7 +92,7 @@ export function front(
   at: Point,
   prefer?: Point,
   clear?: (point: Point) => boolean,
-  targets?: { frontier: ReadonlySet<number>; incoming: ReadonlySet<number> },
+  targets?: { frontier: ReadonlySet<number>; incoming?: ReadonlySet<number> },
 ): Point {
   const col = Math.floor(at.x),
     row = Math.floor(at.y);
@@ -124,7 +125,7 @@ export function front(
   }
   if (targets) {
     for (const tile of targets.frontier) {
-      if (!targets.incoming.has(tile))
+      if (!targets.incoming?.has(tile))
         visit(map.x(tile) - col, map.y(tile) - row);
     }
   } else {

@@ -2,7 +2,6 @@ import {
   Arena,
   BLUE,
   RED,
-  islandLandTiles,
   SCALE,
   FPS,
   GOAL,
@@ -11,11 +10,9 @@ import {
   FRAGMENTS,
   MORTAR_RADIUS,
   MORTAR_START,
-  MAX_TROOPS,
-  isTroop,
-  structureKinds,
   defaultRules,
   kinds,
+  mapNames,
   weapons,
   sweep,
   launch,
@@ -28,6 +25,11 @@ import { LAND_BIT } from "@openfront/engine-lib/mapgen/TerrainBytes";
 import { describe, expect, it } from "vitest";
 
 // The original two-player grid is the baseline for the trajectory fixtures.
+const classicRules = { ...defaultRules, map: mapNames.indexOf("classic") };
+function owned(a: Arena) {
+  for (let t = 0; t < a.tileCount; t++) if (a.map.ownerID(t) === BLUE) return t;
+  throw new Error("No blue territory");
+}
 const WIDTH = 93,
   HEIGHT = 45;
 const straight = { x: 1, y: 0 };
@@ -36,13 +38,13 @@ function advance(a: Arena, ticks: number) {
   for (let i = 0; i < ticks; i++) a.step();
 }
 function practice(kind: Kind = "cannon") {
-  const a = new Arena({ ...defaultRules, opponent: 0 });
+  const a = new Arena({ ...classicRules, opponent: 0 });
   expect(a.build(BLUE, a.map.ref(16, 22), kind)).toBe(true);
   return a;
 }
 describe("ColorWars deployment", () => {
-  it("waits with equal land, no units and a full clock until the first valid placement", () => {
-    const a = new Arena();
+  it("waits with equal land, an empty island and a stopped clock until the first valid placement", () => {
+    const a = new Arena(classicRules);
     expect(a.players).toEqual([BLUE, RED]);
     expect(a.map.width()).toBe(WIDTH);
     expect(a.map.height()).toBe(HEIGHT);
@@ -60,35 +62,30 @@ describe("ColorWars deployment", () => {
     expect(a.cannons).toHaveLength(0);
     expect(a.rounds).toHaveLength(0);
     expect(a.ticks).toBe(0);
-    expect(a.secondsLeft).toBe(defaultRules.seconds);
-    expect(a.troops).toEqual([0, 10, 10]);
+    expect(a.elapsedSeconds).toBe(0);
+    expect(a.energy).toEqual([0, 10, 10]);
     expect(a.build(BLUE, a.map.ref(20, 10), "starburst")).toBe(true);
     expect(a.count(RED)).toBe(0);
     advance(a, FPS);
     expect(a.count(RED)).toBe(1);
     expect(a.rounds.some((r) => r.side === RED)).toBe(true);
-    expect(a.secondsLeft).toBe(defaultRules.seconds - 1);
+    expect(a.elapsedSeconds).toBe(1);
   });
   it.each(kinds)("allows %s as a first build and charges once", (kind) => {
     const a = practice(kind);
-    if (isTroop(kind)) {
-      expect(a.unitCount(BLUE)).toBe(kind === "swarm" ? 10 : 1);
-      expect(a.count(BLUE)).toBe(0);
-      expect(a.units[0]).toMatchObject({ ...home, kind, side: BLUE });
-    } else expect(a.cannons[0]).toMatchObject({ ...home, kind, side: BLUE });
+    expect(a.cannons[0]).toMatchObject({ ...home, kind, side: BLUE });
     expect(a.started).toBe(true);
     expect(a.build(BLUE, a.map.ref(62, 22), "cannon")).toBe(false);
-    expect(a.troops[BLUE]).toBe(10 - weapons[kind].cost);
+    expect(a.energy[BLUE]).toBe(10 - weapons[kind].cost);
     advance(a, 10 * FPS);
     expect(a.count(RED)).toBe(0);
-    if (!isTroop(kind) && weapons[kind].interval > 0)
+    if (weapons[kind].interval > 0)
       expect(a.cannons[0].lastShot).toBeGreaterThan(0);
-    else if (isTroop(kind)) expect(a.land[BLUE]).toBeGreaterThan(1674);
-    expect(a.troops[BLUE]).toBeGreaterThan(10 - weapons[kind].cost);
+    expect(a.energy[BLUE]).toBeGreaterThan(10 - weapons[kind].cost);
   });
   it("rejects invalid terrain, moved borders and nearby weapons without spending", () => {
     const a = practice();
-    a.troops[BLUE] = CAPACITY;
+    a.energy[BLUE] = CAPACITY;
     for (const t of [
       -1,
       0,
@@ -105,23 +102,23 @@ describe("ColorWars deployment", () => {
     expect(a.placementError(BLUE, t)).toBeNull();
     a.map.setOwnerID(t, RED);
     expect(a.build(BLUE, t, "mortar")).toBe(false);
-    expect(a.troops[BLUE]).toBe(CAPACITY);
+    expect(a.energy[BLUE]).toBe(CAPACITY);
     expect(a.count(BLUE)).toBe(1);
   });
   it("lets both teams keep building beyond six while charging the full price", () => {
     const a = practice();
     for (const side of a.players) {
       for (let n = 0; n < 12; n++) {
-        a.troops[side] = CAPACITY;
+        a.energy[side] = CAPACITY;
         let t = 0;
         while (t < a.tileCount && a.placementError(side, t)) t++;
         expect(t).toBeLessThan(a.tileCount);
-        const kind = structureKinds[n % structureKinds.length];
+        const kind = kinds[n % kinds.length];
         expect(a.build(side, t, kind)).toBe(true);
-        expect(a.troops[side]).toBe(CAPACITY - weapons[kind].cost);
+        expect(a.energy[side]).toBe(CAPACITY - weapons[kind].cost);
         expect(a.placementError(side, t)).toBe("tooClose");
       }
-      a.troops[side] = 0;
+      a.energy[side] = 0;
       expect(a.weaponError(side, "cannon")).toBe("low");
     }
     expect(a.count(BLUE)).toBe(13);
@@ -131,31 +128,30 @@ describe("ColorWars deployment", () => {
     expect(a.shells).toHaveLength(6);
     expect(a.pods).toHaveLength(4);
   });
-  it("sends troops when every site on the computer's land is occupied", () => {
-    const a = new Arena();
-    expect(a.build(BLUE, a.map.ref(16, 22), "recruiter")).toBe(true);
+  it("waits when every site on the computer's land is occupied", () => {
+    const a = new Arena(classicRules);
+    expect(a.build(BLUE, a.map.ref(16, 22), "generator")).toBe(true);
     for (let t = 0; t < a.tileCount; t++)
       if (!a.placementError(RED, t)) {
-        a.troops[RED] = CAPACITY;
-        expect(a.build(RED, t, "recruiter")).toBe(true);
+        a.energy[RED] = CAPACITY;
+        expect(a.build(RED, t, "generator")).toBe(true);
       }
     expect(a.count(RED)).toBeGreaterThan(6);
-    advance(a, 30);
-    expect(a.unitCount(RED)).toBeGreaterThan(0);
+    const built = a.count(RED);
+    a.energy[RED] = CAPACITY;
+    advance(a, FPS);
+    expect(a.count(RED)).toBe(built);
+    expect(a.energy[RED]).toBe(CAPACITY);
   });
-  it.each(structureKinds)(
-    "keeps an undamaged %s active past 24 seconds",
-    (kind) => {
-      const a = practice(kind);
-      const gun = a.cannons[0];
-      advance(a, 30 * FPS);
-      expect(a.cannons).toEqual([gun]);
-      expect(gun.hp).toBe(MAX_HP);
-      if (weapons[kind].interval)
-        expect(gun.lastShot).toBeGreaterThan(24 * FPS);
-      expect(a.troops[BLUE]).toBe(CAPACITY);
-    },
-  );
+  it.each(kinds)("keeps an undamaged %s active past 24 seconds", (kind) => {
+    const a = practice(kind);
+    const gun = a.cannons[0];
+    advance(a, 30 * FPS);
+    expect(a.cannons).toEqual([gun]);
+    expect(gun.hp).toBe(MAX_HP);
+    if (weapons[kind].interval) expect(gun.lastShot).toBeGreaterThan(24 * FPS);
+    expect(a.energy[BLUE]).toBe(CAPACITY);
+  });
   it("chips health on the casing and clears the site at zero without needing to capture the center", () => {
     const a = practice();
     const gun = a.cannons[0];
@@ -175,7 +171,7 @@ describe("ColorWars deployment", () => {
   it("applies one mortar splash hit per blast at the edge without hitting friendly weapons", () => {
     const a = practice("mortar");
     const tile = a.map.ref(50, 22);
-    expect(a.build(RED, tile, "recruiter")).toBe(true);
+    expect(a.build(RED, tile, "generator")).toBe(true);
     const target = a.cannons[1];
     advance(a, 63);
     expect(target.hp).toBe(MAX_HP - 35);
@@ -196,6 +192,41 @@ describe("ColorWars deployment", () => {
 });
 
 describe("Automatic weapons", () => {
+  it("fires five Shotgun pellets at once every fifth Cannon interval", () => {
+    const a = practice("shotgun");
+    const gun = a.cannons[0];
+    const bursts: number[] = [];
+    for (let i = 0; i < FPS; i++) {
+      a.step();
+      if (gun.lastShot !== a.ticks) continue;
+      bursts.push(a.ticks);
+      const fresh = a.rounds.filter(
+        (s) => Math.hypot(s.x - home.x, s.y - home.y) < 1,
+      );
+      expect(fresh).toHaveLength(5);
+      expect(fresh.every((s) => s.shotgun && s.dx > 0.9)).toBe(true);
+      expect(new Set(fresh.map((s) => s.dy)).size).toBe(5);
+    }
+    expect(bursts).toEqual([6, 16, 26, 36, 46, 56]);
+    expect(weapons.shotgun.interval).toBe(5 * weapons.cannon.interval);
+  });
+
+  it.each(kinds)(
+    "applies the Shotgun bonus to weapons on a hit against %s",
+    (kind) => {
+      const a = practice("shotgun");
+      expect(a.build(RED, a.map.ref(48, 22), kind)).toBe(true);
+      const target = a.cannons[1];
+      target.nextVolley = Infinity;
+      advance(a, 6);
+      a.cannons[0].nextVolley = Infinity;
+      advance(a, FPS);
+      expect(target.hp).toBe(MAX_HP - (kind === "generator" ? 8 : 16));
+      expect(a.land[BLUE]).toBe(1674 + 5);
+      expect(a.rounds).toHaveLength(0);
+    },
+  );
+
   it("sweeps back and forth and spits 30 individual pellets in one second", () => {
     const a = practice();
     const gun = a.cannons[0];
@@ -245,7 +276,7 @@ describe("Automatic weapons", () => {
     expect(a.income(RED)).toBeGreaterThan(a.income(BLUE));
   });
   it("keeps a launched shell on its marker and clips a coastal blast to dry land", () => {
-    const a = new Arena({ ...defaultRules, opponent: 0 });
+    const a = new Arena({ ...classicRules, opponent: 0 });
     expect(a.build(BLUE, a.map.ref(37, 3), "mortar")).toBe(true);
     a.rounds.push(launch(RED, straight, { x: 42.5, y: 0.5 }));
     advance(a, 6);
@@ -307,7 +338,7 @@ describe("Automatic weapons", () => {
   });
   it("ignores its own launcher and bursts harmlessly against another friendly weapon", () => {
     const a = practice("starburst");
-    a.troops[BLUE] = 10;
+    a.energy[BLUE] = 10;
     advance(a, 6);
     a.build(BLUE, a.map.ref(30, 22), "mortar");
     advance(a, 9);
@@ -322,9 +353,19 @@ describe("Automatic weapons", () => {
 describe("Coordinated cannon fire", () => {
   const hits = (a: Arena) =>
     a.rounds.map((shot) => travel(a.map, { ...shot }, Infinity, a.rules.banks));
+  it("reserves the whole Shotgun fan for other friendly cannons", () => {
+    const a = practice("shotgun");
+    a.energy[BLUE] = CAPACITY;
+    expect(a.build(BLUE, a.map.ref(24, 22), "cannon")).toBe(true);
+    advance(a, 6);
+    const targets = hits(a);
+    expect(targets).toHaveLength(6);
+    expect(new Set(targets).size).toBe(6);
+    expect(targets).not.toContain(EXPIRED);
+  });
   it("shares destinations between cannons firing on the same tick and on later volleys", () => {
     const a = practice();
-    a.troops[BLUE] = CAPACITY;
+    a.energy[BLUE] = CAPACITY;
     expect(a.build(BLUE, a.map.ref(24, 22), "cannon")).toBe(true);
     advance(a, 6);
     const first = hits(a);
@@ -360,7 +401,7 @@ describe("Coordinated cannon fire", () => {
     expect(hits(a)).toEqual([a.map.ref(46, 22), a.map.ref(46, 22)]);
   });
   it("sees a ricochet's destination without moving the live ball twice", () => {
-    const a = new Arena({ ...defaultRules, opponent: 0 });
+    const a = new Arena({ ...classicRules, opponent: 0 });
     expect(a.build(BLUE, a.map.ref(19, 34), "cannon")).toBe(true);
     const bank = launch(BLUE, { x: 7, y: -12 }, home);
     const control = { ...bank };
@@ -407,7 +448,7 @@ describe("Pellet travel", () => {
     expect(a.land[RED]).toBe(n - 3);
   });
   it("banks off the northern coast and stops at the first foreign tile", () => {
-    const a = new Arena();
+    const a = new Arena(classicRules);
     const shot = launch(BLUE, { x: 7, y: -12 }, home);
     const banks: number[] = [];
     expect(travel(a.map, shot, 24, 4, (p) => banks.push(p.y))).toBeNull();
@@ -429,11 +470,13 @@ describe("Pellet travel", () => {
   });
   it("ends trapped rounds at the bounce limit", () => {
     const shot = launch(BLUE, { x: 0, y: -1 }, home);
-    expect(travel(new Arena().map, shot, Infinity, 4)).toBe(EXPIRED);
+    expect(travel(new Arena(classicRules).map, shot, Infinity, 4)).toBe(
+      EXPIRED,
+    );
     expect(shot.banks).toBe(4);
   });
   it("agrees on continuous and stepped travel even at corners and on both teams", () => {
-    const a = new Arena();
+    const a = new Arena(classicRules);
     for (const side of [BLUE, RED] as const) {
       const origin = side === BLUE ? home : { x: WIDTH - home.x, y: home.y };
       for (let x = -14; x <= 14; x++)
@@ -454,14 +497,13 @@ describe("Pellet travel", () => {
 
 describe("Local free-for-all", () => {
   it.each([1, 2.5, 9])("rejects %s players", (players) => {
-    expect(() => new Arena({ ...defaultRules, players })).toThrow(RangeError);
+    expect(() => new Arena({ ...classicRules, players })).toThrow(RangeError);
   });
   it("adds playable land for every player count and keeps the coast on full blocks", () => {
     let previous = 0;
     for (let players = 2; players <= 8; players++) {
-      const arena = new Arena({ ...defaultRules, players });
+      const arena = new Arena({ ...classicRules, players });
       const { map } = arena;
-      expect(islandLandTiles(players)).toBe(map.numLandTiles());
       expect(map.numLandTiles()).toBeGreaterThan(previous);
       expect(arena.land[BLUE]).toBeGreaterThan(1650);
       expect(arena.land[BLUE]).toBeLessThan(1750);
@@ -484,7 +526,7 @@ describe("Local free-for-all", () => {
   it.each([3, 4, 5, 6, 7, 8])(
     "gives %i players equal land and independent deployments",
     (players) => {
-      const a = new Arena({ ...defaultRules, players });
+      const a = new Arena({ ...classicRules, players });
       expect(a.players.length).toBe(players);
       expect(a.land[0]).toBe(a.map.numLandTiles() % players);
       const share = Math.floor(a.map.numLandTiles() / players);
@@ -492,9 +534,7 @@ describe("Local free-for-all", () => {
       advance(a, FPS);
       expect(a.cannons).toHaveLength(0);
       expect(a.leader()).toBe(0);
-      expect(
-        a.build(BLUE, a.map.ref(16, Math.floor(a.map.height() / 2)), "mortar"),
-      ).toBe(true);
+      expect(a.build(BLUE, owned(a), "mortar")).toBe(true);
       const target = a.mortarTarget(BLUE, a.cannons[0].tile);
       expect(target).toEqual(a.cannons[0].target);
       expect(
@@ -503,27 +543,21 @@ describe("Local free-for-all", () => {
       expect(
         a.map.isLand(a.map.ref(Math.floor(target.x), Math.floor(target.y))),
       ).toBe(true);
-      expect(a.troops.slice(2)).toEqual(Array(players - 1).fill(10));
+      expect(a.energy.slice(2)).toEqual(Array(players - 1).fill(10));
       advance(a, FPS);
       for (const side of a.players) {
         expect(a.count(side)).toBe(1);
         const gun = a.cannons.find((g) => g.side === side)!;
         expect(a.map.ownerID(gun.tile)).toBe(side);
         expect(gun.lastShot).toBeGreaterThan(0);
-        expect(a.troops[side]).toBeLessThan(6);
+        expect(a.energy[side]).toBeLessThan(6);
       }
     },
   );
   it("keeps ownership, scores and weapons consistent throughout an eight-player match", () => {
     const play = () => {
-      const a = new Arena({ ...defaultRules, players: 8, seconds: 30 }, 653);
-      expect(
-        a.build(
-          BLUE,
-          a.map.ref(16, Math.floor(a.map.height() / 2)),
-          "starburst",
-        ),
-      ).toBe(true);
+      const a = new Arena({ ...classicRules, players: 8, seconds: 30 }, 653);
+      expect(a.build(BLUE, owned(a), "starburst")).toBe(true);
       const totals = a.land.slice();
       const captures = new Set<number>();
       for (let i = 0; i < a.rules.seconds * FPS; i++) {
@@ -543,43 +577,45 @@ describe("Local free-for-all", () => {
       expect(
         a.cannons.every((g) => g.hp > 0 && a.map.ownerID(g.tile) === g.side),
       ).toBe(true);
-      expect(a.result).toEqual({ winner: a.leader(), reason: "time" });
+      expect(a.result).toBeNull();
+      expect(a.goal).toBe(GOAL);
       return a.land;
     };
     expect(play()).toEqual(play());
   });
-  it("scores the leading computer player, including ties for first", () => {
+  it("keeps tied leaders playing even below their share until one wins", () => {
     const a = new Arena({
-      ...defaultRules,
+      ...classicRules,
       players: 8,
       seconds: 1,
       opponent: 0,
     });
-    expect(
-      a.build(BLUE, a.map.ref(16, Math.floor(a.map.height() / 2)), "mortar"),
-    ).toBe(true);
-    a.rounds.push(
-      launch(8, straight, { x: 20.5, y: Math.floor(a.map.height() / 2) + 0.5 }),
-    );
-    a.step();
+    expect(a.build(BLUE, owned(a), "generator")).toBe(true);
+    const take = (side: 5 | 8) => {
+      const tile = owned(a);
+      a.rounds.push(
+        launch(side, straight, {
+          x: a.map.x(tile) + 0.5,
+          y: a.map.y(tile) + 0.5,
+        }),
+      );
+      a.step();
+    };
+    take(8);
     expect(a.leader()).toBe(8);
-    a.rounds.push(
-      launch(5, straight, { x: 21.5, y: Math.floor(a.map.height() / 2) + 0.5 }),
-    );
-    a.step();
+    a.ticks = (1 + 3 * 68) * FPS - 1;
+    take(5);
+    expect(a.goal).toBe(12);
     expect(a.leader()).toBe(0);
-    a.rounds.push(
-      launch(5, straight, { x: 22.5, y: Math.floor(a.map.height() / 2) + 0.5 }),
-    );
-    advance(a, FPS);
-    expect(a.result).toEqual({ winner: 5, reason: "time" });
-    expect(a.count(RED)).toBe(0);
+    expect(a.result).toBeNull();
+    take(5);
+    expect(a.result).toEqual({ winner: 5, reason: "land" });
   });
 });
 
 describe("Match outcomes", () => {
   it("lets the opponent retake ground, reach the territory goal and freeze play", () => {
-    const a = new Arena();
+    const a = new Arena(classicRules);
     a.build(BLUE, a.map.ref(15, 22), "cannon");
     let recaptured = false;
     const blue = new Set<number>();
@@ -598,18 +634,30 @@ describe("Match outcomes", () => {
     expect(a.ticks).toBe(ticks);
     expect(a.build(BLUE, a.map.ref(9, 20), "cannon")).toBe(false);
   });
-  it("scores the land leader on timeout", () => {
-    const a = new Arena({ ...defaultRules, seconds: 5, opponent: 0 });
-    a.build(BLUE, a.map.ref(23, 22), "mortar");
+  it("lowers the goal by one point every three seconds of overtime until the leader qualifies", () => {
+    const a = new Arena({ ...classicRules, seconds: 5, opponent: 0 });
+    a.build(BLUE, a.map.ref(23, 22), "generator");
+    a.rounds.push(launch(BLUE, straight, { x: 46.5, y: 22.5 }));
     advance(a, 5 * FPS);
-    expect(a.result).toEqual({ winner: BLUE, reason: "time" });
+    expect(a.leader()).toBe(BLUE);
+    expect(a.result).toBeNull();
+    advance(a, 3 * FPS - 1);
+    expect(a.goal).toBe(80);
+    a.step();
+    expect(a.goal).toBe(79);
+    advance(a, 29 * 3 * FPS);
+    expect(a.goal).toBe(50);
+    expect(a.result).toBeNull();
+    advance(a, 3 * FPS);
+    expect(a.goal).toBe(49);
+    expect(a.result).toEqual({ winner: BLUE, reason: "land" });
   });
 });
 
 describe("Target selection and new deployments", () => {
   it("breaks an active tower lock when a closer tile changes hands", () => {
     const a = practice();
-    expect(a.build(RED, a.map.ref(47, 22), "recruiter")).toBe(true);
+    expect(a.build(RED, a.map.ref(47, 22), "generator")).toBe(true);
     const [gun, tower] = a.cannons;
     advance(a, 10);
     expect(gun.heading.x).toBeCloseTo(1);
@@ -632,7 +680,7 @@ describe("Target selection and new deployments", () => {
       launch(RED, straight, { x: 7.5, y: 22.5 }),
     );
     a.step();
-    expect(a.build(RED, far, "recruiter")).toBe(true);
+    expect(a.build(RED, far, "generator")).toBe(true);
     advance(a, 5);
     expect(gun.forward.x).toBeLessThan(-0.99);
     expect(a.rounds[0].dx).toBeLessThan(-0.95);
@@ -657,7 +705,7 @@ describe("Target selection and new deployments", () => {
     "aims %s at a one-cell incursion off the old scan angles ahead of a distant base",
     (kind) => {
       const a = practice(kind);
-      expect(a.build(RED, a.map.ref(55, 25), "recruiter")).toBe(true);
+      expect(a.build(RED, a.map.ref(55, 25), "generator")).toBe(true);
       const spot = { x: 5.5, y: 19.5 };
       a.rounds.push(launch(RED, straight, spot));
       advance(a, 6);
@@ -669,74 +717,33 @@ describe("Target selection and new deployments", () => {
       }
     },
   );
-  it("picks a closer tower by its casing and leads a still closer Runner", () => {
+  it("picks a closer tower by its casing", () => {
     const a = practice();
     a.rounds.push(
       launch(RED, straight, { x: 27.5, y: 21.5 }),
       launch(RED, straight, { x: 6.5, y: 22.5 }),
     );
     a.step();
-    expect(a.build(RED, a.map.ref(27, 21), "recruiter")).toBe(true);
+    expect(a.build(RED, a.map.ref(27, 21), "generator")).toBe(true);
     expect(a.forward(BLUE, a.cannons[0].tile).x).toBeGreaterThan(0.9);
-    expect(a.build(RED, a.map.ref(27, 21), "runner")).toBe(true);
-    const runner = a.units[0];
-    Object.assign(runner, { x: 21.5, y: 20.5, dx: 0, dy: -1 });
-    const dir = a.forward(BLUE, a.cannons[0].tile);
-    expect(dir.x).toBeGreaterThan(0);
-    expect(dir.y / dir.x).toBeLessThan(
-      (runner.y - home.y) / (runner.x - home.x),
-    );
   });
   it("steers Starburst around a friendly building while aiming at the front", () => {
     const a = practice("starburst");
-    a.troops[BLUE] = 10;
-    expect(a.build(BLUE, a.map.ref(34, 22), "recruiter")).toBe(true);
+    a.energy[BLUE] = 10;
+    expect(a.build(BLUE, a.map.ref(34, 22), "generator")).toBe(true);
     advance(a, 6);
     expect(Math.abs(a.pods[0].dy)).toBeGreaterThan(0.14);
     advance(a, 30);
     expect(a.pods[0].x).toBeGreaterThan(46);
   });
-  it("applies the Recruiter bonus only while active", () => {
-    const a = practice("recruiter");
+  it("applies the Generator bonus only while active", () => {
+    const a = practice("generator");
     expect(a.income(BLUE)).toBe(1.5);
     advance(a, FPS);
-    expect(a.troops[BLUE]).toBeCloseTo(4.5);
+    expect(a.energy[BLUE]).toBeCloseTo(4.5);
     a.rounds.push(launch(RED, straight, home));
     a.step();
     expect(a.count(BLUE)).toBe(0);
     expect(a.income(BLUE)).toBeLessThan(1.1);
-  });
-  it("spawns a free runner every two seconds until the Barracks falls", () => {
-    const a = practice("barracks");
-    advance(a, 2 * FPS - 1);
-    expect(a.units).toHaveLength(0);
-    a.step();
-    expect(a.units.map((u) => u.kind)).toEqual(["runner"]);
-    expect(a.troops[BLUE]).toBeCloseTo(2);
-    advance(a, 2 * FPS);
-    expect(a.units).toHaveLength(2);
-    a.rounds.push(launch(RED, straight, home));
-    advance(a, 4 * FPS);
-    expect(a.cannons).toHaveLength(0);
-    expect(a.units).toHaveLength(0);
-  });
-  it("lets a Bulldozer block a pellet and protects the field limit without partial charges", () => {
-    const a = practice("bulldozer");
-    a.rounds.push(launch(RED, straight, home));
-    a.step();
-    expect(a.units[0].hp).toBe(88);
-    expect(a.map.ownerID(a.map.ref(16, 22))).toBe(BLUE);
-    for (let i = 0; i < 3; i++) {
-      a.troops[BLUE] = CAPACITY;
-      expect(a.build(BLUE, a.map.ref(20, 22), "swarm")).toBe(true);
-    }
-    expect(a.unitCount(BLUE)).toBe(31);
-    expect(a.weaponError(BLUE, "swarm")).toBe("troopLimit");
-    const before = a.troops[BLUE];
-    expect(a.build(BLUE, a.map.ref(20, 22), "swarm")).toBe(false);
-    expect(a.troops[BLUE]).toBe(before);
-    while (a.unitCount(BLUE) < MAX_TROOPS)
-      expect(a.build(BLUE, a.map.ref(20, 22), "runner")).toBe(true);
-    expect(a.weaponError(BLUE, "runner")).toBe("troopLimit");
   });
 });

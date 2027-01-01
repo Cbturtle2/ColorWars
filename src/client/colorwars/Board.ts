@@ -6,19 +6,16 @@ import {
   type Impact,
   type Kind,
   MORTAR_START,
-  isTroop,
   SCALE,
   MAX_HP,
   type Side,
   sweep,
   type Point,
 } from "@openfront/engine-lib/colorwars/Arena";
-import { troopHP, type Troop } from "@openfront/engine-lib/colorwars/Troops";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { weapon, shell, disk, pine, rock } from "./Art";
 import { IslandView } from "./IslandView";
-import { drawModel } from "./Miniatures";
 import { team, pellet } from "./Palette";
 import type { Style } from "./Style";
 import { drawTileFlip } from "./TileFlip";
@@ -66,7 +63,7 @@ export class Board {
     size: number;
   })[] = [];
   kind: Kind = "cannon";
-  style: Style = "arcade";
+  style: Style = "clay";
   showSites = false;
   hoverTile = -1;
 
@@ -309,7 +306,7 @@ export class Board {
     if (this.showSites) {
       c.fillStyle = "#88fff833";
       for (let t = 0; t < this.game.tileCount; t++) {
-        if (this.game.placementError(BLUE, t, this.kind)) continue;
+        if (this.game.placementError(BLUE, t)) continue;
         c.save();
         this.view.flatten(c, this.cell(t));
         c.fillRect(-0.45, -0.45, 0.9, 0.9);
@@ -319,7 +316,7 @@ export class Board {
     const tile = this.hoverTile;
     if (tile < 0 || this.game.map.ownerID(tile) !== BLUE) return;
     const p = this.cell(tile);
-    const valid = !this.game.placementError(BLUE, tile, this.kind);
+    const valid = !this.game.placementError(BLUE, tile);
     if (!valid && !this.showSites) return;
     const kind = this.kind;
     c.save();
@@ -337,13 +334,13 @@ export class Board {
     if (valid) {
       c.save();
       c.translate(p.x, p.y);
-      c.scale(p.scale, p.scale);
+      c.scale(2.4 * p.scale, 2.4 * p.scale);
       c.globalAlpha = 0.63;
-      const scale = isTroop(kind) ? (kind === "runner" ? 1.48 : 1.9) : 2.4;
-      c.scale(scale, scale);
-      const dir = this.game.forward(BLUE, tile, kind);
-      const bearing =
-        kind === "starburst" ? 0 : this.view.bearing(p, dir.x, dir.y);
+      let bearing = 0;
+      if (kind === "cannon" || kind === "shotgun") {
+        const dir = this.game.forward(BLUE, tile, kind);
+        bearing = this.view.bearing(p, dir.x, dir.y);
+      }
       weapon(c, kind, BLUE, bearing, 0, this.style, this.detail);
       c.restore();
     }
@@ -354,17 +351,18 @@ export class Board {
   private base(gun: Cannon, now: number, motion: boolean) {
     const c = this.c;
     const p = this.screen(gun);
-    const dir =
-      gun.kind === "cannon" ? sweep(gun, this.game.ticks) : gun.forward;
-    const bearing =
-      gun.kind === "starburst"
-        ? motion
-          ? this.game.ticks * 0.019
-          : 0
-        : this.view.bearing(p, dir.x, dir.y);
+    let bearing = 0;
+    if (gun.kind === "cannon" || gun.kind === "shotgun") {
+      const dir = sweep(gun, this.game.ticks);
+      bearing = this.view.bearing(p, dir.x, dir.y);
+    } else if (gun.kind === "starburst" && motion) {
+      bearing = this.game.ticks * 0.019;
+    }
     const recoil = Math.max(
       0,
-      1 - (this.game.ticks - gun.lastShot) / (gun.kind === "cannon" ? 2 : 12),
+      1 -
+        (this.game.ticks - gun.lastShot) /
+          (gun.kind === "cannon" ? 2 : gun.kind === "shotgun" ? 6 : 12),
     );
     c.save();
     c.translate(p.x, p.y);
@@ -427,43 +425,6 @@ export class Board {
     disk(c, -6, -8, 5, "#ffffffed");
     this.shots.set(side, sprite);
     return sprite;
-  }
-
-  private drawUnit(unit: Troop, time: number) {
-    const c = this.c;
-    const p = this.screen(unit);
-    const size =
-      unit.kind === "swarm"
-        ? Math.max(0.8, 5 / this.size)
-        : unit.kind === "runner"
-          ? Math.max(1.48, 8 / this.size)
-          : Math.max(1.91, 8.5 / this.size);
-    const bearing = this.view.bearing(p, unit.dx, unit.dy);
-    c.save();
-    c.translate(p.x, p.y);
-    c.scale(size * p.scale, size * p.scale);
-    c.beginPath();
-    const radius = unit.kind === "bulldozer" ? 1 : 0.57;
-    c.ellipse(0.12, 0.75, radius, radius * 0.43, 0, 0, 2 * Math.PI);
-    c.fillStyle = "#0715375e";
-    c.fill();
-    drawModel(
-      c,
-      unit.kind,
-      unit.side,
-      this.style,
-      bearing,
-      0,
-      time * 16 + unit.paint,
-      this.detail,
-    );
-    if (unit.hp < troopHP[unit.kind]) {
-      c.fillStyle = "#091d35";
-      c.fillRect(-0.84, 1.04, 1.68, 0.25);
-      c.fillStyle = "#9effc6";
-      c.fillRect(-0.8, 1.09, (1.6 * unit.hp) / troopHP[unit.kind], 0.15);
-    }
-    c.restore();
   }
 
   draw(now: number) {
@@ -537,8 +498,8 @@ export class Board {
       c.beginPath();
       c.moveTo(tail.x, tail.y);
       c.lineTo(p.x, p.y);
-      c.strokeStyle = color + "99";
-      c.lineWidth = 0.47 * p.scale;
+      c.strokeStyle = shot.shotgun ? "#ffb653e6" : color + "99";
+      c.lineWidth = (shot.shotgun ? 0.66 : 0.47) * p.scale;
       c.stroke();
       c.drawImage(
         this.pelletSprite(shot.side),
@@ -548,7 +509,6 @@ export class Board {
         1.04 * p.scale,
       );
     }
-    for (const unit of this.game.units) this.drawUnit(unit, time);
     for (const gun of this.game.cannons) this.base(gun, now, motion);
     for (const gun of this.game.cannons) {
       if (gun.kind === "mortar") this.marker(gun.target, gun.side, gun.radius);
@@ -614,8 +574,7 @@ export class Board {
       }
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
-      const radius =
-        (f.radius ?? (big ? 4.4 : f.effect === "spawn" ? 2.8 : 1)) * p.scale;
+      const radius = (f.radius ?? (big ? 4.4 : 1)) * p.scale;
       const color = pellet[f.side];
       disk(
         c,
