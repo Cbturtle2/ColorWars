@@ -16,23 +16,14 @@ import {
 import { troopHP, type Troop } from "@openfront/engine-lib/colorwars/Troops";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import {
-  weapon,
-  mobile,
-  paintRoller,
-  shell,
-  disk,
-  pine,
-  rock,
-  team,
-  dark,
-  pellet,
-} from "./Art";
+import { weapon, shell, disk, pine, rock } from "./Art";
+import { mobile } from "./MobileArt";
+import { team, dark, pellet } from "./Palette";
 
 const shades = [
   ["#ebce88", "#f5d995", "#f0d18b", "#f4d591", "#eccc80"],
-  ["#3b9ef3", "#3eabfc", "#38a5ff", "#41afff", "#3599f3"],
-  ["#fa6364", "#ff746a", "#ff6865", "#ff726b", "#f65c61"],
+  ["#3196f7", "#3da4fe", "#359dff", "#41a8ff", "#3197ff"],
+  ["#fa5d60", "#ff7066", "#ff6261", "#ff6d62", "#f95b5e"],
   ["#3bc975", "#4ad783", "#42d07d", "#52db87", "#32c473"],
   ["#f6cf37", "#ffda49", "#ffd540", "#ffde53", "#f5c537"],
   ["#a277ed", "#ad86ff", "#a980fa", "#b28bff", "#9c70e7"],
@@ -49,6 +40,8 @@ export class Board {
   private readonly c: CanvasRenderingContext2D;
   private readonly fx: (Impact & { time: number })[] = [];
   private readonly flips = new Map<number, Flip>();
+  private readonly placed = new WeakMap<Cannon, number>();
+  private readonly shots = new Map<Side, HTMLCanvasElement>();
   private size = 1;
   private scale = 1;
   private ox = 0;
@@ -155,9 +148,9 @@ export class Board {
       this.h / 2,
       Math.max(this.w, this.h) * 0.62,
     );
-    water.addColorStop(0, "#1b9fc5");
-    water.addColorStop(0.7, "#126e9e");
-    water.addColorStop(1, "#0a426c");
+    water.addColorStop(0, "#17b8d4");
+    water.addColorStop(0.56, "#098ab9");
+    water.addColorStop(1, "#073e75");
     c.fillStyle = water;
     c.fillRect(0, 0, this.w, this.h);
     c.translate(this.ox, this.oy);
@@ -201,10 +194,11 @@ export class Board {
       }
     // One continuous silhouette below the tiles: shoals, foam and cliff.
     for (const [dy, lw, fill] of [
-      [0.19, 1.52, "#198ab6"],
-      [0.22, 1.04, "#1fb2c9"],
-      [0.22, 0.59, "#48d5d4"],
-      [0.24, 0.25, "#b2fff1"],
+      [0.19, 1.72, "#25c3d829"],
+      [0.2, 1.28, "#23c9d450"],
+      [0.22, 0.87, "#2aded6a6"],
+      [0.24, 0.58, "#76f8e3"],
+      [0.24, 0.34, "#defdf2"],
       [0.27, 0.095, "#164464"],
       [0.21, 0.06, "#864d43"],
       [0.14, 0.052, "#c5794b"],
@@ -229,11 +223,15 @@ export class Board {
     const { x, y } = this.cell(t);
     c.fillStyle = shades[this.game.map.ownerID(t)][this.tint[t]];
     c.fillRect(x - 0.51, y - 0.51, 1.02, 1.02);
-    c.fillStyle = "#15345432";
-    c.fillRect(x - 0.5, y + 0.41, 1, 0.09);
-    c.fillRect(x + 0.41, y - 0.5, 0.09, 1);
-    c.fillStyle = "#ffffff18";
-    c.fillRect(x - 0.5, y - 0.5, 1, 0.08);
+    // Light the upper bevel and recess the two lower edges. Only the
+    // affected pieces of this cached surface change during play.
+    c.fillStyle = "#12245430";
+    c.fillRect(x - 0.5, y + 0.375, 1, 0.125);
+    c.fillRect(x + 0.415, y - 0.5, 0.085, 0.875);
+    c.fillStyle = "#ffffff32";
+    c.fillRect(x - 0.46, y - 0.49, 0.88, 0.085);
+    c.fillStyle = "#ffffff16";
+    c.fillRect(x - 0.5, y - 0.46, 0.07, 0.8);
   }
   record(now: number) {
     for (const hit of this.game.impacts) {
@@ -343,7 +341,7 @@ export class Board {
     const c = this.c;
     if (this.game.weaponError(BLUE, this.kind)) return;
     if (this.showSites) {
-      c.fillStyle = "#8affd668";
+      c.fillStyle = "#88fff833";
       for (let t = 0; t < this.game.tileCount; t++) {
         if (this.game.placementError(BLUE, t, this.kind)) continue;
         const { x, y } = this.cell(t);
@@ -369,10 +367,13 @@ export class Board {
     );
     if (valid) {
       c.globalAlpha = 0.63;
-      const scale = isTroop(kind) && kind === "runner" ? 1.4 : 2.2;
+      const scale = isTroop(kind) ? (kind === "runner" ? 1.48 : 1.9) : 2.4;
       c.scale(scale, scale);
       const dir = this.game.forward(BLUE, tile, kind);
-      const bearing = Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
+      const bearing =
+        kind === "starburst"
+          ? 0
+          : Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
       weapon(c, kind, BLUE, bearing, 0);
     }
     c.restore();
@@ -380,16 +381,16 @@ export class Board {
       this.marker(this.game.mortarTarget(BLUE, tile), BLUE, MORTAR_START, true);
   }
 
-  private base(gun: Cannon) {
+  private base(gun: Cannon, now: number, motion: boolean) {
     const c = this.c;
     const p = this.screen(gun);
     const dir =
-      gun.kind === "cannon" || gun.kind === "pinball"
-        ? sweep(gun, this.game.ticks)
-        : gun.forward;
+      gun.kind === "cannon" ? sweep(gun, this.game.ticks) : gun.forward;
     const bearing =
       gun.kind === "starburst"
-        ? this.game.ticks * 0.019
+        ? motion
+          ? this.game.ticks * 0.019
+          : 0
         : Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
     const recoil = Math.max(
       0,
@@ -397,68 +398,52 @@ export class Board {
     );
     c.save();
     c.translate(p.x, p.y);
-    c.scale(2.25, 2.25);
-    const stunned = gun.disabledUntil > this.game.ticks;
-    if (stunned) c.globalAlpha = 0.56;
-    weapon(c, gun.kind, gun.side, bearing, recoil);
-    if (stunned) {
+    if (!this.placed.has(gun)) this.placed.set(gun, now);
+    const t = motion ? Math.min(1, (now - this.placed.get(gun)!) / 0.24) : 1;
+    if (t < 1) {
+      // A short spring on placement, with the footprint staying centered.
+      const size = 1 - 0.55 * (1 - t) ** 2 * Math.cos(t * Math.PI * 1.6);
+      c.globalAlpha = 1 - t;
+      disk(c, 0, 0, 1.6 + t * 2.1, "#ffffff35", "#fff2a6", 0.19);
       c.globalAlpha = 1;
-      disk(c, 0, 0, 0.75, "#162747e8", "#ffee91", 0.08);
-      this.boltIcon();
+      c.scale(size, size);
     }
+    c.scale(2.4, 2.4);
+    weapon(c, gun.kind, gun.side, bearing, motion ? recoil : 0);
     const left = gun.hp / MAX_HP;
     if (this.game.ticks - gun.lastHit < 8)
       disk(c, 0, 0, 1.17, "#ffaf6933", "#fff3b4", 0.075);
-    c.fillStyle = "#081b36";
-    c.beginPath();
-    c.roundRect(-1, 1.16, 2, 0.32, 0.11);
-    c.fill();
-    c.fillStyle =
-      left <= 0.25 ? "#ff6267" : left <= 0.5 ? "#ffd94b" : "#9effc6";
-    c.fillRect(-0.91, 1.24, 1.82 * left, 0.15);
+    // Keep healthy structures clear of bars on crowded islands.
+    if (left < 1) {
+      c.fillStyle = "#081b36";
+      c.beginPath();
+      c.roundRect(-0.94, 1.07, 1.88, 0.28, 0.13);
+      c.fill();
+      c.fillStyle =
+        left <= 0.25 ? "#ff6267" : left <= 0.5 ? "#ffd94b" : "#9effc6";
+      c.beginPath();
+      c.roundRect(-0.86, 1.14, 1.72 * left, 0.14, 0.07);
+      c.fill();
+    }
     c.restore();
   }
-  private boltIcon() {
-    const c = this.c;
-    c.fillStyle = "#ffdf4c";
-    c.beginPath();
-    c.moveTo(-0.1, -0.58);
-    c.lineTo(0.38, -0.58);
-    c.lineTo(0.04, -0.11);
-    c.lineTo(0.43, -0.11);
-    c.lineTo(-0.26, 0.61);
-    c.lineTo(-0.08, 0.08);
-    c.lineTo(-0.42, 0.08);
-    c.fill();
-  }
-
-  private lightning(origin: Point, target: Point, time: number, side: Side) {
-    const c = this.c;
-    const a = this.screen(origin),
-      b = this.screen(target);
-    const dx = b.x - a.x,
-      dy = b.y - a.y;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    const n = Math.max(2, Math.round(len / 3));
-    c.beginPath();
-    c.moveTo(a.x, a.y);
-    for (let i = 1; i < n; i++) {
-      const bend =
-        (Math.sin(9.3 * i + Math.floor(time * 13)) * 1.3 +
-          0.8 * Math.sin(i * 2.17)) /
-        Math.max(1, len);
-      c.lineTo(a.x + (dx * i) / n + dy * bend, a.y + (dy * i) / n - dx * bend);
-    }
-    c.lineTo(b.x, b.y);
-    for (const [width, color] of [
-      [1.25, dark[side]],
-      [0.78, "#ffe263"],
-      [0.33, "white"],
-    ] as const) {
-      c.lineWidth = width;
-      c.strokeStyle = color;
-      c.stroke();
-    }
+  // A busy match can put over a thousand of these on screen at once.
+  // Render the curved highlight once per team at high resolution.
+  private pelletSprite(side: Side) {
+    let sprite = this.shots.get(side);
+    if (sprite) return sprite;
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 48;
+    const c = sprite.getContext("2d")!;
+    c.translate(24, 24);
+    const fill = c.createRadialGradient(-7, -9, 1, 0, 0, 20);
+    fill.addColorStop(0, "#fff");
+    fill.addColorStop(0.48, pellet[side]);
+    fill.addColorStop(1, team[side]);
+    disk(c, 0, 0, 20, fill, "#0e2446", 4);
+    disk(c, -6, -8, 5, "#ffffffed");
+    this.shots.set(side, sprite);
+    return sprite;
   }
 
   private drawUnit(unit: Troop, time: number) {
@@ -466,10 +451,10 @@ export class Board {
     const p = this.screen(unit);
     const size =
       unit.kind === "swarm"
-        ? Math.max(0.76, 3.8 / this.size)
+        ? Math.max(0.8, 5 / this.size)
         : unit.kind === "runner"
-          ? Math.max(1.27, 6 / this.size)
-          : Math.max(1.9, 7 / this.size);
+          ? Math.max(1.48, 8 / this.size)
+          : Math.max(1.91, 8.5 / this.size);
     const bearing =
       Math.atan2(unit.dy, unit.dx) - (this.tall ? Math.PI / 2 : 0);
     c.save();
@@ -556,26 +541,16 @@ export class Board {
       c.strokeStyle = color + "99";
       c.lineWidth = 0.47;
       c.stroke();
-      if (shot.pinball) {
-        disk(c, p.x, p.y, 0.67, team[shot.side], "#fff3ae", 0.17);
-        disk(c, p.x - 0.18, p.y - 0.21, 0.19, "white");
-      } else disk(c, p.x, p.y, 0.43, color, dark[shot.side], 0.12);
-    }
-    for (const r of this.game.rollers) {
-      const p = this.screen(r);
-      c.save();
-      c.translate(p.x, p.y);
-      c.scale(2.5, 2.5);
-      paintRoller(
-        c,
-        r.side,
-        Math.atan2(r.dy, r.dx) - (this.tall ? Math.PI / 2 : 0),
-        time * 16,
+      c.drawImage(
+        this.pelletSprite(shot.side),
+        p.x - 0.52,
+        p.y - 0.52,
+        1.04,
+        1.04,
       );
-      c.restore();
     }
     for (const unit of this.game.units) this.drawUnit(unit, time);
-    for (const gun of this.game.cannons) this.base(gun);
+    for (const gun of this.game.cannons) this.base(gun, now, motion);
     for (const gun of this.game.cannons) {
       if (gun.kind === "mortar") this.marker(gun.target, gun.side, gun.radius);
     }
@@ -596,7 +571,7 @@ export class Board {
       c.strokeStyle = "#fffbd8";
       c.stroke();
       c.translate(p.x, p.y);
-      shell(c, "starburst", pod.side, this.game.ticks * 0.13);
+      shell(c, "starburst", pod.side, motion ? this.game.ticks * 0.13 : 0);
       c.restore();
     }
     for (const s of this.game.shells) {
@@ -620,7 +595,6 @@ export class Board {
       const f = this.fx[i];
       const big =
         f.effect === "mortar" ||
-        f.effect === "thunderbolt" ||
         f.effect === "starburst" ||
         f.effect === "lost";
       const t = (now - f.time) / (big ? 0.4 : 0.16);
@@ -630,11 +604,7 @@ export class Board {
       }
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
-      if (f.effect === "thunderbolt" && f.origin)
-        this.lightning(f.origin, f, time, f.side);
-      const radius =
-        f.radius ??
-        (big ? 4.4 : f.effect === "spawn" || f.effect === "prism" ? 2.8 : 1);
+      const radius = f.radius ?? (big ? 4.4 : f.effect === "spawn" ? 2.8 : 1);
       const color = pellet[f.side];
       disk(
         c,

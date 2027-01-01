@@ -144,7 +144,7 @@ describe("ColorWars controls", () => {
 
   it("keeps a weapon selected across successful clicks and low troop warnings", () => {
     const picks = visible();
-    expect(picks).toHaveLength(7);
+    expect(picks).toHaveLength(5);
     expect(picks.every((b) => !b.title)).toBe(true);
     picks[1].click();
     picks[1].click();
@@ -163,27 +163,60 @@ describe("ColorWars controls", () => {
     expect(game.troops[BLUE]).toBe(0);
   });
 
-  it("supports all twelve shortcuts and recalls the last selection in each category", () => {
+  it("offers only the eight active cards and keeps each tab’s last selection", () => {
+    const labels = () =>
+      visible().map((b) => b.querySelector(".text > span")?.textContent);
+    expect(document.querySelectorAll("#categories button")).toHaveLength(2);
+    expect(labels()).toEqual([
+      "Cannon",
+      "Mortar",
+      "Starburst",
+      "Recruiter",
+      "Barracks",
+    ]);
+    expect(kinds).toHaveLength(8);
     for (const [index, kind] of kinds.entries()) {
-      key("1234567qweas"[index]);
+      const shortcut = "123asqwe"[index];
+      key(shortcut);
+      expect(selected()?.getAttribute("aria-keyshortcuts")).toBe(shortcut);
       expect(selected()?.querySelector("small")?.textContent).toBe(
         weapons[kind].cost + " troops",
       );
       expect(selected()?.title).toBe("");
+      expect(selected()?.hasAttribute("aria-description")).toBe(false);
     }
-    expect(selected()?.textContent).toContain("Barracks");
-    click("weaponsTab");
-    expect(selected()?.textContent).toContain("Paint Roller");
-    click("troopsTab");
-    expect(visible()).toHaveLength(3);
+    expect(labels()).toEqual(["Runner", "Bulldozer", "Swarm"]);
     expect(selected()?.textContent).toContain("Swarm");
-    click("buildingsTab");
-    expect(visible()).toHaveLength(2);
+    click("structuresTab");
     expect(selected()?.textContent).toContain("Barracks");
+    click("troopsTab");
+    expect(selected()?.textContent).toContain("Swarm");
+    key("1");
+    expect(selected()?.textContent).toContain("Cannon");
+  });
+
+  it("allows more than six structures and keeps both counts on their own tabs", () => {
+    for (const col of [3, 10, 17, 24, 31, 38, 45]) {
+      game.troops[BLUE] = 10;
+      clickTile(col);
+    }
+    game.troops[BLUE] = 10;
+    frame(performance.now());
+    expect(game.count(BLUE)).toBe(7);
+    expect(el("structureCount").textContent).toBe("7 built");
+    expect(el("troopCount").textContent).toBe("0/" + MAX_TROOPS);
+    expect(el("playersInfo").textContent).toBe("Match settings");
+    expect(selected()?.classList.contains("low")).toBe(false);
+    click("troopsTab");
+    clickTile(16);
+    frame(performance.now());
+    expect(el("structureCount").textContent).toBe("7 built");
+    expect(el("troopCount").textContent).toBe("1/" + MAX_TROOPS);
+    expect(el("playersInfo").textContent).toBe("Match settings");
   });
 
   it("deploys troops on occupied friendly tiles and tracks their separate cap", () => {
-    click("buildingsTab");
+    key("A");
     clickTile(16);
     expect(game.cannons[0].kind).toBe("recruiter");
     click("troopsTab");
@@ -199,13 +232,13 @@ describe("ColorWars controls", () => {
     frame(performance.now());
     expect(el("hint").textContent).toContain(String(MAX_TROOPS));
     expect(selected()?.classList.contains("low")).toBe(true);
-    click("buildingsTab");
+    click("structuresTab");
     frame(performance.now());
     expect(selected()?.classList.contains("low")).toBe(false);
   });
 
   it("closes settings without applying changes, resetting selection or restarting", () => {
-    key("4");
+    key("3");
     clickTile(15);
     const first = game;
     for (const id of ["playersButton", "settings"]) {
@@ -221,7 +254,7 @@ describe("ColorWars controls", () => {
       frame(performance.now());
       expect(game).toBe(first);
       expect(game.count(BLUE)).toBe(1);
-      expect(selected()?.textContent).toContain("Pinball");
+      expect(selected()?.textContent).toContain("Starburst");
     }
   });
 

@@ -7,8 +7,6 @@ export interface Round extends Point {
   col: number;
   row: number;
   banks: number;
-  pinball?: boolean;
-  split?: boolean;
   side: Side;
 }
 
@@ -84,81 +82,56 @@ export function travel(
   return null;
 }
 
-// Trace the same stepped coastline as live shots. A probe stops at the
-// first non-friendly cell. Only Pinball deliberately plans a bank shot.
-const rays = Array.from({ length: 48 }, (_, i) => {
-  const d = (i % 12) - 6;
-  return [
-    { x: 6, y: d },
-    { x: -d, y: 6 },
-    { x: -6, y: -d },
-    { x: d, y: -6 },
-  ][Math.floor(i / 12)];
-});
-
+// Search outward from a tile center. A single contested tile can fall
+// between any two sampled firing angles, so visit the whole perimeter.
+// Stop once even the nearest point on the next ring would be farther.
 export function front(
   map: GameMapImpl,
   side: Side,
   at: Point,
   prefer?: Point,
-  bank = false,
-  goal?: Point,
+  clear?: (point: Point) => boolean,
 ): Point {
-  let best = -1,
-    score = Infinity;
-  let shore: Point | undefined;
-  for (const ray of rays) {
-    const probe = launch(side, ray, at);
-    let bounce: Point | undefined;
-    const hit = travel(
-      map,
-      probe,
-      Infinity,
-      bank ? 1 : 0,
-      bank
-        ? (p) => {
-            bounce = p;
-          }
-        : undefined,
-    );
-    if (hit === null || hit === EXPIRED) continue;
-    const dx = map.x(hit) + 0.5 - at.x;
-    const dy = map.y(hit) + 0.5 - at.y;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    if (distance === 0) continue;
-    // A small bias toward the last heading prevents jitter as holes
-    // open and close along otherwise equally distant stretches of front.
-    const aim = bounce
-      ? direction(at, bounce)
-      : { x: dx / distance, y: dy / distance };
-    const alignment = prefer ? prefer.x * aim.x + prefer.y * aim.y : 0;
-    // Favor the shortest successful bank over direct shots. If no
-    // coast leads back to enemy land the same gun can fire directly.
-    const missX = map.x(hit) + 0.5 - (goal?.x ?? at.x);
-    const missY = map.y(hit) + 0.5 - (goal?.y ?? at.y);
-    const miss = Math.sqrt(missX * missX + missY * missY);
-    const cost = miss - 3 * alignment - (bounce ? map.width() : 0);
-    if (cost >= score) continue;
-    score = cost;
-    best = hit;
-    shore = bounce;
-  }
-  if (shore) return shore;
-  // A one-cell pocket can fall between rays. Mortars can also reach an
-  // isolated headland after the visible front is completely friendly.
-  if (best < 0) {
-    for (let tile = 0; tile < map.width() * map.height(); tile++) {
-      if (!map.isLand(tile) || map.ownerID(tile) === side) continue;
-      const dx = map.x(tile) + 0.5 - at.x,
-        dy = map.y(tile) + 0.5 - at.y;
-      const cost = dx * dx + dy * dy;
-      if (cost < score) {
-        score = cost;
-        best = tile;
+  const col = Math.floor(at.x),
+    row = Math.floor(at.y);
+  let best = Infinity,
+    alignment = -Infinity,
+    fallback = Infinity;
+  let target: Point | undefined, blocked: Point | undefined;
+  function visit(dx: number, dy: number) {
+    const d = dx * dx + dy * dy;
+    if (d > best) return;
+    const x = col + dx,
+      y = row + dy;
+    if (!map.isValidCoord(x, y)) return;
+    const tile = map.ref(x, y);
+    if (!map.isLand(tile) || map.ownerID(tile) === side) return;
+    // Only break exact ties with the previous heading.
+    const dot = prefer ? prefer.x * dx + prefer.y * dy : 0;
+    if (d === best && dot <= alignment) return;
+    const point = { x: x + 0.5, y: y + 0.5 };
+    if (clear && !clear(point)) {
+      if (d < fallback) {
+        fallback = d;
+        blocked = point;
       }
+      return;
+    }
+    best = d;
+    alignment = dot;
+    target = point;
+  }
+  const limit = Math.max(map.width(), map.height());
+  for (let r = 1; r < limit && r * r <= best; r++) {
+    for (let i = -r; i < r; i++) {
+      visit(r, i);
+      visit(-i, r);
+      visit(-r, -i);
+      visit(i, -r);
     }
   }
-  return best < 0 ? at : { x: map.x(best) + 0.5, y: map.y(best) + 0.5 };
+  // When only an isolated pocket is left, try a coastal ricochet.
+  return target ?? blocked ?? at;
 }
 
 export function direction(from: Point, to: Point): Point {

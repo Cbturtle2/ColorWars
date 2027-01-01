@@ -15,26 +15,23 @@ Open [localhost:9000](http://localhost:9000). The default match is a duel. Open 
 
 ## Build and play
 
-Choose **Weapons**, **Troops** or **Buildings** in the toolbar, then select an item and click or tap blue land. Cannon starts selected. Your selection stays active until you switch. The keyboard shortcuts below work from any category.
+Choose **Structures** for weapons and buildings or **Troops** for mobile units, then select an item and click or tap blue land. Cannon starts selected. Your selection stays active until you switch. The keyboard shortcuts below work from any category.
 
-| Key | Deployment   | Troop cost |
-| --- | ------------ | ---------- |
-| 1   | Cannon       | 6          |
-| 2   | Mortar       | 8          |
-| 3   | Starburst    | 9          |
-| 4   | Pinball      | 7          |
-| 5   | Prism        | 4          |
-| 6   | Thunderbolt  | 10         |
-| 7   | Paint Roller | 9          |
-| Q   | Runner       | 2          |
-| W   | Bulldozer    | 6          |
-| E   | Swarm        | 5          |
-| A   | Recruiter    | 7          |
-| S   | Barracks     | 10         |
+| Key | Deployment | Troop cost |
+| --- | ---------- | ---------- |
+| 1   | Cannon     | 6          |
+| 2   | Mortar     | 8          |
+| 3   | Starburst  | 9          |
+| A   | Recruiter  | 7          |
+| S   | Barracks   | 10         |
+| Q   | Runner     | 2          |
+| W   | Bulldozer  | 6          |
+| E   | Swarm      | 5          |
 
-- Aiming is automatic. Cannons track nearby enemies, lead moving troops and turn to the closest contested ground when they lose their target. Each mortar's marker grows by one tile in radius after each hit, from two to eight. After the seventh hit it moves to a new target and starts small again.
+- Weapons automatically aim at the nearest reachable unclaimed tile, enemy tile, tower or troop. Cannon shots can bounce off the coast. Starburst passes over land and troops until it hits a structure or water.
+- Mortars choose a fresh target for each shell. The marker shows the landing spot and blast radius. The radius grows one tile per hit, from two to eight, then starts again.
 - Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
-- Weapons and buildings share six slots per player. Place them at least seven tiles apart. The green bar shows health. A structure stays until an opponent captures its center tile or depletes its 100 health points.
+- Build as many weapons and buildings as you can afford on friendly land, at least seven tiles apart. A health bar appears when a structure takes damage. A structure stays until an opponent captures its center tile or depletes its 100 health points.
 - You can have 36 troops on the field and 20 in reserve. A Swarm uses ten field slots. Each Barracks sends out a free Runner every two seconds while space is available.
 - At normal recruitment speed, you gain one troop per second plus half a troop per second for each active Recruiter. Players behind the leader gain 0.04 troops per second for each percentage point they trail by, up to an extra 0.85 per second.
 - Matches last 90 seconds by default. Press **P** or **Esc** to pause, view standings or restart. **Match settings** lets you change difficulty, length, recruitment speed and bounce limits. Choose **Practice** for idle opponents.

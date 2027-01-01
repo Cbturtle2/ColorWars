@@ -4,14 +4,11 @@ import {
   RED,
   type Kind,
   type Side,
-  weaponKinds,
+  structureKinds,
   troopKinds,
-  buildingKinds,
-  isTroop,
   MAX_TROOPS,
   weapons,
   islandLandTiles,
-  MAX_CANNONS,
   CAPACITY,
   GOAL,
   FPS,
@@ -47,7 +44,7 @@ document.querySelectorAll<HTMLElement>("[data-name]").forEach((e) => {
 const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
 const scores = new Map<Side, HTMLElement>();
-const limits = { max: MAX_CANNONS, maxTroops: MAX_TROOPS };
+const limits = { maxTroops: MAX_TROOPS };
 put("recruit", text("recruit", limits));
 put("win", text("win", { goal: GOAL }));
 let game: Arena;
@@ -60,9 +57,8 @@ let lastFrame = performance.now();
 let sheet = "" as "help" | "settings" | "pause" | "end" | "";
 const modes = el("modes");
 const categories = [
-  { id: "weapons", items: weaponKinds, keys: "1234567" },
+  { id: "structures", items: structureKinds, keys: "123as" },
   { id: "troops", items: troopKinds, keys: "qwe" },
-  { id: "buildings", items: buildingKinds, keys: "as" },
 ].map(({ id, items, keys }) => ({
   id,
   tab: el(id + "Tab"),
@@ -85,15 +81,10 @@ const buttons = categories.flatMap((category) => {
     icon.width = icon.height = 144;
     icon.setAttribute("aria-hidden", "true");
     const c = icon.getContext("2d")!;
-    c.translate(kind === "cannon" ? 59 : 72, kind === "cannon" ? 80 : 72);
-    c.scale(47, 47);
-    weapon(
-      c,
-      kind,
-      BLUE,
-      kind === "cannon" || kind === "roller" ? -0.57 : 0,
-      0,
-    );
+    c.translate(72, 72);
+    c.scale(49, 49);
+    const bearing = kind === "cannon" ? -0.57 : kind === "bulldozer" ? 0.44 : 0;
+    weapon(c, kind, BLUE, bearing, 0);
     const info = document.createElement("span");
     info.className = "text";
     const title = document.createElement("span");
@@ -185,7 +176,7 @@ function start(rules: Rules) {
   game = new Arena(rules, Math.floor(performance.now()));
   board = new Board(canvas, game);
   for (const group of categories) group.selected = group.items[0];
-  choose(categories[0], weaponKinds[0], false);
+  choose(categories[0], structureKinds[0], false);
   time = 1;
   feedbackUntil = 0;
   accumulator = 0;
@@ -224,16 +215,8 @@ function hud() {
   for (const { b, kind } of buttons) {
     if (!b.hidden) b.classList.toggle("low", !!game.weaponError(BLUE, kind));
   }
-  const mobile = isTroop(board.kind);
-  put(
-    "playersInfo",
-    game.started
-      ? text(mobile ? "troopCount" : "count", {
-          ...limits,
-          count: mobile ? units : count,
-        })
-      : text("settings"),
-  );
+  put("structureCount", text("count", { count }));
+  put("troopCount", text("troopCount", { ...limits, count: units }));
   let hint = "";
   if (feedbackUntil > time) hint = feedback;
   else if (!game.land[BLUE]) hint = text("noLand");

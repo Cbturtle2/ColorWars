@@ -118,18 +118,15 @@ export function makeIsland(players = 2) {
 }
 
 export const FPS = 60;
-export const weaponKinds = [
+export const structureKinds = [
   "cannon",
   "mortar",
   "starburst",
-  "pinball",
-  "prism",
-  "thunderbolt",
-  "roller",
+  "recruiter",
+  "barracks",
 ] as const;
 export const troopKinds = ["runner", "bulldozer", "swarm"] as const;
-export const buildingKinds = ["recruiter", "barracks"] as const;
-export const kinds = [...weaponKinds, ...troopKinds, ...buildingKinds] as const;
+export const kinds = [...structureKinds, ...troopKinds] as const;
 export type Kind = (typeof kinds)[number];
 export type TroopKind = (typeof troopKinds)[number];
 export type StructureKind = Exclude<Kind, TroopKind>;
@@ -140,10 +137,6 @@ export const weapons = {
   cannon: { cost: 6, interval: 2 },
   mortar: { cost: 8, interval: 96 },
   starburst: { cost: 9, interval: 76 },
-  pinball: { cost: 7, interval: 4 },
-  prism: { cost: 4, interval: 0 },
-  thunderbolt: { cost: 10, interval: 240 },
-  roller: { cost: 9, interval: 180 },
   runner: { cost: 2 },
   bulldozer: { cost: 6 },
   swarm: { cost: 5 },
@@ -157,7 +150,6 @@ export const FRAGMENTS = 36;
 export const MAX_HP = 100;
 const BASE_RADIUS = 2;
 const DAMAGE = { pellet: 8, mortar: 35, starburst: 40 };
-export const MAX_CANNONS = 6;
 export const CAPACITY = 20;
 export const GOAL = 80;
 export const defaultRules = {
@@ -171,18 +163,8 @@ export type Rules = typeof defaultRules;
 export type Result = { winner: Side | 0; reason: "time" | "land" };
 export type Impact = Point & {
   side: Side;
-  effect:
-    | "bank"
-    | "hit"
-    | "mortar"
-    | "starburst"
-    | "lost"
-    | "prism"
-    | "thunderbolt"
-    | "spawn"
-    | "split";
+  effect: "bank" | "hit" | "mortar" | "starburst" | "lost" | "spawn";
   radius?: number;
-  origin?: Point;
 };
 export interface Cannon extends Point {
   readonly side: Side;
@@ -191,7 +173,6 @@ export interface Cannon extends Point {
   forward: Point;
   heading: Point;
   spread: number;
-  disabledUntil: number;
   target: Point;
   radius: number;
   readonly period: number;
@@ -203,9 +184,6 @@ export interface Cannon extends Point {
 }
 export interface Starburst extends Round {
   source: Cannon;
-}
-export interface Roller extends Round {
-  remaining: number | null;
 }
 export interface Shell {
   source: Cannon;
@@ -258,7 +236,6 @@ export class Arena {
   readonly rounds: Round[] = [];
   readonly shells: Shell[] = [];
   readonly pods: Starburst[] = [];
-  readonly rollers: Roller[] = [];
   readonly units: Troop[] = [];
   readonly impacts: Impact[] = [];
   readonly cannons: Cannon[] = [];
@@ -267,6 +244,7 @@ export class Arena {
   private readonly rng: PseudoRandom;
   private readonly opponents: Opponent[] = [];
   private readonly builds: number[];
+  private readonly footprints: (Cannon | undefined)[];
   ticks = 0;
   result: Result | null = null;
 
@@ -277,6 +255,7 @@ export class Arena {
     this.rng = new PseudoRandom(seed);
     this.map = makeIsland(rules.players);
     this.tileCount = this.map.width() * this.map.height();
+    this.footprints = new Array(this.tileCount);
     this.players = sides.slice(0, rules.players);
     this.land = new Array<number>(rules.players + 1).fill(0);
     this.troops = [0, ...this.players.map(() => 10)];
@@ -317,12 +296,7 @@ export class Arena {
     const deficit = (100 * (top - this.land[side])) / this.map.numLandTiles();
     let bonus = 0;
     for (const g of this.cannons)
-      if (
-        g.side === side &&
-        g.kind === "recruiter" &&
-        g.disabledUntil <= this.ticks
-      )
-        bonus += 0.5;
+      if (g.side === side && g.kind === "recruiter") bonus += 0.5;
     return (1 + bonus + Math.min(0.85, deficit * 0.04)) * this.rules.income;
   }
   leader(): Side | 0 {
@@ -370,7 +344,7 @@ export class Arena {
         MAX_TROOPS
       )
         return "troopLimit";
-    } else if (this.count(side) >= MAX_CANNONS) return "limit";
+    }
     if (this.troops[side] < weapons[kind].cost) return "low";
     return null;
   }
@@ -391,7 +365,7 @@ export class Arena {
       return true;
     }
     const { forward, spread } = this.aim(side, at, kind);
-    this.cannons.push({
+    const gun: Cannon = {
       ...at,
       tile,
       side,
@@ -399,7 +373,6 @@ export class Arena {
       forward,
       heading: forward,
       spread,
-      disabledUntil: 0,
       target: kind === "mortar" ? this.mortarTarget(side, tile) : at,
       radius: MORTAR_START,
       period: 219 + ((id * 31) % 56),
@@ -409,7 +382,9 @@ export class Arena {
         this.ticks + (kind === "barracks" ? weapons.barracks.interval : 6),
       hp: MAX_HP,
       lastHit: -FPS,
-    });
+    };
+    this.cannons.push(gun);
+    this.indexFootprint(gun);
     return true;
   }
   private position(tile: number) {
@@ -423,11 +398,8 @@ export class Arena {
     const { side, home } = bot;
     if (this.ticks < bot.nextBuild) return;
     bot.nextBuild = this.ticks + 12;
-    const count = this.count(side);
     if (this.land[side] === 0) return;
-    if (count >= MAX_CANNONS && !isTroop(bot.nextKind))
-      bot.nextKind = this.rng.randElement([...troopKinds]);
-    const kind = count === 0 ? "cannon" : bot.nextKind;
+    let kind: Kind = this.count(side) === 0 ? "cannon" : bot.nextKind;
     if (this.weaponError(side, kind)) return;
     const duel = this.players.length === 2;
     const row = duel
@@ -437,105 +409,115 @@ export class Arena {
       ? this.map.width() - this.rng.nextInt(13, kind === "mortar" ? 28 : 36)
       : home.x + this.rng.nextInt(-14, 15);
     let best = -1,
-      score = Infinity;
+      score = Infinity,
+      fallback = -1;
     for (let t = 0; t < this.tileCount; t++) {
+      if (this.map.ownerID(t) !== side) continue;
       const distance =
         Math.abs(this.map.x(t) - col) + Math.abs(this.map.y(t) - row) * 2;
-      if (distance >= score || this.placementError(side, t, kind)) continue;
+      if (distance >= score) continue;
+      if (this.placementError(side, t, kind)) {
+        if (fallback < 0) fallback = t;
+        continue;
+      }
       score = distance;
       best = t;
     }
+    // A crowded island may have no space between structures. Send troops
+    // from a friendly tile until a build site opens up.
+    if (best < 0) {
+      best = fallback;
+      kind = this.rng.randElement([...troopKinds]);
+    }
     if (best < 0 || !this.build(side, best, kind)) return;
-    const choices: Kind[] = [
-      "cannon",
-      "pinball",
-      "mortar",
-      "starburst",
-      "thunderbolt",
-      "roller",
-      "barracks",
-      "recruiter",
-      ...troopKinds,
-    ];
-    bot.nextKind = kind === "cannon" ? this.rng.randElement(choices) : "cannon";
+    bot.nextKind =
+      kind === "cannon" ? this.rng.randElement([...kinds]) : "cannon";
     bot.nextBuild = this.ticks + [0, 9, 6, 3][this.rules.opponent] * FPS;
   }
-  private covers(gun: Cannon, tile: number) {
-    return (
-      Math.abs(gun.x - this.map.x(tile) - 0.5) <= BASE_RADIUS &&
-      Math.abs(gun.y - this.map.y(tile) - 0.5) <= BASE_RADIUS
-    );
+  // Seven-tile spacing keeps footprints disjoint. A direct lookup saves
+  // scanning every structure for every tile along a Starburst's path.
+  private indexFootprint(gun: Cannon) {
+    const col = this.map.x(gun.tile),
+      row = this.map.y(gun.tile);
+    for (let y = row - BASE_RADIUS; y <= row + BASE_RADIUS; y++)
+      for (let x = col - BASE_RADIUS; x <= col + BASE_RADIUS; x++)
+        if (this.map.isValidCoord(x, y))
+          this.footprints[this.map.ref(x, y)] = gun.hp > 0 ? gun : undefined;
   }
-  // Direct fire needs a dry path. A distant target across an inlet
-  // should never pull a gun off a nearer reachable threat.
-  private nearest(side: Side, at: Point, range: number, kind: Kind) {
-    let nearest: Cannon | Troop | undefined;
-    let best = range * range;
-    const direct = kind !== "mortar" && kind !== "thunderbolt";
-    // Pods detonate on friendly structures too. Use their actual footprint
-    // to skip blocked targets when there's a clearer shot available.
-    const blockers =
-      kind === "starburst"
-        ? this.cannons.filter(
-            (g) => g.side === side && (g.x !== at.x || g.y !== at.y),
-          )
-        : [];
-    const blocked = (t: number) => blockers.some((g) => this.covers(g, t));
-    const consider = (enemy: Cannon | Troop) => {
-      if (enemy.side === side || enemy.hp <= 0) return;
-      const x = enemy.x - at.x,
-        y = enemy.y - at.y;
-      const distance = x * x + y * y;
-      if (distance >= best) return;
-      if (
-        direct &&
-        distance > 0 &&
+  // Ground, troops and towers compete on distance. A tower can win a
+  // tie at its casing, but never override closer contested ground.
+  private nearest(
+    side: Side,
+    at: Point,
+    kind: Kind,
+    prefer?: Point,
+  ): Point | Cannon | Troop {
+    const blocked = (tile: number) => {
+      if (kind !== "starburst") return false;
+      const gun = this.footprints[tile];
+      return gun?.side === side && (gun.x !== at.x || gun.y !== at.y);
+    };
+    const clear = (point: Point) => {
+      if (kind === "mortar") return true;
+      const x = point.x - at.x,
+        y = point.y - at.y;
+      const distance = Math.sqrt(x * x + y * y);
+      return (
+        !distance ||
         travel(
           this.map,
           launch(side, { x, y }, at),
-          Math.sqrt(distance),
+          distance,
           0,
           undefined,
           blocked,
-        ) !== null
-      )
-        return;
-      nearest = enemy;
-      best = distance;
+        ) === null
+      );
     };
-    for (const enemy of this.cannons) consider(enemy);
-    // Starburst detonates only on structures or water. Lightning
-    // prioritizes a structure it can disable.
-    if (kind !== "starburst" && (kind !== "thunderbolt" || !nearest)) {
-      for (const enemy of this.units) consider(enemy);
+    const ground = front(this.map, side, at, prefer, clear);
+    let nearest: Point | Cannon | Troop = ground;
+    let best = (ground.x - at.x) ** 2 + (ground.y - at.y) ** 2;
+    for (const gun of this.cannons) {
+      if (gun.side === side || gun.hp <= 0) continue;
+      const distance = this.baseDistanceSquared(gun, at);
+      if (distance > best || !clear(gun)) continue;
+      nearest = gun;
+      best = distance;
     }
+    // Starburst travels through mobile troops without detonating.
+    if (kind !== "starburst")
+      for (const unit of this.units) {
+        if (unit.side === side || unit.hp <= 0) continue;
+        const dx = unit.x - at.x,
+          dy = unit.y - at.y;
+        const distance =
+          Math.max(0, Math.sqrt(dx * dx + dy * dy) - troopRadius[unit.kind]) **
+          2;
+        if (distance >= best || !clear(unit)) continue;
+        nearest = unit;
+        best = distance;
+      }
     return nearest;
   }
-
+  private baseDistanceSquared(gun: Cannon, at: Point) {
+    const dx = Math.max(0, Math.abs(at.x - gun.x) - BASE_RADIUS);
+    const dy = Math.max(0, Math.abs(at.y - gun.y) - BASE_RADIUS);
+    return dx * dx + dy * dy;
+  }
   private aim(side: Side, at: Point, kind: Kind, prefer?: Point) {
-    const edge = front(this.map, side, at, prefer);
-    const dx = edge.x - at.x,
-      dy = edge.y - at.y;
-    const depth = Math.sqrt(dx * dx + dy * dy);
-    // Starburst can cross an arbitrary depth of hostile territory.
-    const enemy = this.nearest(
-      side,
-      at,
-      kind === "starburst" ? Infinity : depth + 24,
-      kind,
-    );
-    let goal: Point = enemy ?? edge;
-    const moving = enemy && "dx" in enemy;
-    if (moving) {
+    if (kind === "recruiter" || kind === "barracks")
+      return { forward: { x: 1, y: 0 }, spread: 0 };
+    if (isTroop(kind))
+      return { forward: direction(at, front(this.map, side, at)), spread: 0 };
+    const enemy = this.nearest(side, at, kind, prefer);
+    let goal: Point = enemy;
+    if ("dx" in enemy) {
       // Lead only a short distance. A runner can change course at the
       // water, and the front may move again before the next burst.
       const x = enemy.x - at.x,
         y = enemy.y - at.y;
       const ahead =
-        Math.min(
-          18,
-          Math.sqrt(x * x + y * y) / (kind === "roller" ? 0.4 : 0.8),
-        ) * speed[enemy.kind];
+        Math.min(18, Math.sqrt(x * x + y * y) / 0.8) * speed[enemy.kind];
       const lead = {
         x: enemy.x + enemy.dx * ahead,
         y: enemy.y + enemy.dy * ahead,
@@ -548,19 +530,11 @@ export class Arena {
       )
         goal = lead;
     }
-    // Keep a narrow moving barrel on targets. With no lock, sweep just
-    // the nearest section of the frontier instead of the full island.
+    // Keep the sweep within one tile when reclaiming small pockets.
     const x = goal.x - at.x,
       y = goal.y - at.y;
     const range = Math.max(1, Math.sqrt(x * x + y * y));
-    const spread = Math.min(
-      0.24,
-      (enemy ? (moving ? 0.18 : 0.75) : 3.5) / range,
-    );
-    if (kind === "pinball") {
-      const shore = front(this.map, side, at, prefer, true, goal);
-      return { forward: direction(at, shore), spread: Math.min(0.065, spread) };
-    }
+    const spread = Math.min(0.2, ("tile" in enemy ? 0.75 : 0.2) / range);
     return { forward: direction(at, goal), spread };
   }
 
@@ -568,53 +542,17 @@ export class Arena {
     return this.aim(side, this.position(tile), kind).forward;
   }
 
-  // The first shells pressure the approach to a base. Expanding rings
-  // reach the base itself after several hits on the same marked patch.
   mortarTarget(side: Side, tile: number): Point {
-    const at = this.position(tile);
-    const edge = front(this.map, side, at);
-    const dx = edge.x - at.x,
-      dy = edge.y - at.y;
-    const enemy = this.nearest(
-      side,
-      at,
-      Math.sqrt(dx * dx + dy * dy) + 24,
-      "mortar",
-    );
-    if (enemy) {
-      const line = direction(at, enemy);
-      // A base right on the edge may have friendly ground on its
-      // approach. Try the far side before falling back to its center.
-      for (const offset of "tile" in enemy ? [5, -5, 0] : [0]) {
-        const col = Math.floor(enemy.x - line.x * offset),
-          row = Math.floor(enemy.y - line.y * offset);
-        if (!this.map.isValidCoord(col, row)) continue;
-        const t = this.map.ref(col, row);
-        if (this.map.isLand(t) && this.map.ownerID(t) !== side)
-          return this.position(t);
-      }
-    }
-    const dir = direction(at, edge);
-    for (let d = MORTAR_RADIUS + 1; d > 0; d--) {
-      const x = Math.floor(edge.x + d * dir.x);
-      const y = Math.floor(edge.y + d * dir.y);
-      if (!this.map.isValidCoord(x, y)) continue;
-      const t = this.map.ref(x, y);
-      if (this.map.isLand(t) && this.map.ownerID(t) !== side)
-        return this.position(t);
-    }
-    return edge;
+    const target = this.nearest(side, this.position(tile), "mortar");
+    // Snapshot the tile. A shell already in flight keeps its landing spot.
+    return { x: Math.floor(target.x) + 0.5, y: Math.floor(target.y) + 0.5 };
   }
   private updateGun(gun: Cannon) {
     const { kind, side } = gun;
-    if (this.ticks < gun.disabledUntil) {
-      gun.nextVolley++;
-      return;
-    }
     if (!weapons[kind].interval) return;
-    if (kind === "cannon" || kind === "pinball") {
+    if (kind === "cannon") {
       // Finish each turn before looking for another target. In a close
-      // tie two different banks could otherwise keep the barrel oscillating.
+      // tie two different targets could otherwise keep the barrel oscillating.
       const aligned =
         gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y > 0.9987;
       if (
@@ -644,23 +582,16 @@ export class Arena {
         this.deployUnits("runner", side, gun);
       return;
     }
-    if (kind === "cannon" || kind === "pinball") {
-      const shot = launch(side, sweep(gun, this.ticks), gun);
-      if (kind === "pinball") shot.pinball = true;
-      this.rounds.push(shot);
+    if (kind === "cannon") {
+      this.rounds.push(launch(side, sweep(gun, this.ticks), gun));
       return;
     }
-    if (kind === "thunderbolt") {
-      this.strike(gun);
-      return;
-    }
-    if (kind === "starburst" || kind === "roller") {
+    if (kind === "starburst") {
       gun.forward = this.aim(side, gun, kind, gun.forward).forward;
-      const shot = launch(side, gun.forward, gun);
-      if (kind === "roller") this.rollers.push({ ...shot, remaining: null });
-      else this.pods.push({ ...shot, source: gun });
+      this.pods.push({ ...launch(side, gun.forward, gun), source: gun });
       return;
     }
+    gun.target = this.mortarTarget(side, gun.tile);
     this.shells.push({
       source: gun,
       origin: { x: gun.x, y: gun.y },
@@ -674,6 +605,7 @@ export class Arena {
   private destroy(index: number) {
     const [lost] = this.cannons.splice(index, 1);
     lost.hp = 0;
+    this.indexFootprint(lost);
     this.impacts.push({
       x: lost.x,
       y: lost.y,
@@ -692,10 +624,7 @@ export class Arena {
     for (let i = this.cannons.length - 1; i >= 0; i--) {
       const g = this.cannons[i];
       if (g.side === side) continue;
-      // Distance to the edge of the weapon's square footprint.
-      const dx = Math.max(0, Math.abs(at.x - g.x) - BASE_RADIUS);
-      const dy = Math.max(0, Math.abs(at.y - g.y) - BASE_RADIUS);
-      if (dx * dx + dy * dy > radius * radius) continue;
+      if (this.baseDistanceSquared(g, at) > radius * radius) continue;
       g.hp -= amount;
       g.lastHit = this.ticks;
       if (g.hp <= 0) this.destroy(i);
@@ -708,10 +637,10 @@ export class Arena {
     this.land[side]++;
     this.map.setOwnerID(tile, side);
     this.changed.push({ tile, from: old, to: side });
-    const index = this.cannons.findIndex((g) => g.tile === tile);
-    if (index !== -1) this.destroy(index);
+    const gun = this.footprints[tile];
+    if (gun?.tile === tile) this.destroy(this.cannons.indexOf(gun));
   }
-  private paintArea(side: Side, target: Point, r: number, spare = -1) {
+  private paintArea(side: Side, target: Point, r: number) {
     const col = Math.floor(target.x),
       row = Math.floor(target.y);
     for (let y = -r; y <= r; y++)
@@ -719,7 +648,7 @@ export class Arena {
         if (x * x + y * y > r * r || !this.map.isValidCoord(col + x, row + y))
           continue;
         const t = this.map.ref(col + x, row + y);
-        if (t !== spare && this.map.isLand(t)) this.claim(side, t);
+        if (this.map.isLand(t)) this.claim(side, t);
       }
   }
 
@@ -727,54 +656,17 @@ export class Arena {
     this.impacts.push({ ...target, side, radius, effect: "mortar" });
     this.damage(side, target, radius, DAMAGE.mortar);
     this.paintArea(side, target, radius);
-    // Each mortar grows one ring per impact. A completed salvo moves
-    // to a fresh patch, with a new marker before the next shell fires.
-    if (radius < MORTAR_RADIUS) source.radius = radius + 1;
-    else if (source.hp > 0) {
+    if (source.hp > 0) {
+      source.radius = radius < MORTAR_RADIUS ? radius + 1 : MORTAR_START;
       source.target = this.mortarTarget(side, source.tile);
-      source.radius = MORTAR_START;
     }
   }
 
-  private strike(gun: Cannon) {
-    const enemy = this.nearest(gun.side, gun, Infinity, "thunderbolt");
-    const target = enemy
-      ? { x: enemy.x, y: enemy.y }
-      : front(this.map, gun.side, gun);
-    const base = enemy && "tile" in enemy ? enemy : undefined;
-    if (base) base.disabledUntil = this.ticks + 90;
-    this.impacts.push({
-      ...target,
-      origin: this.position(gun.tile),
-      side: gun.side,
-      effect: "thunderbolt",
-      radius: 3,
-    });
-    this.damage(gun.side, target, 3, 20);
-    // The enemy base takes damage and loses power. Preserve its center
-    // while it still has health or the capture would instantly erase it.
-    this.paintArea(gun.side, target, 3, base && base.hp > 0 ? base.tile : -1);
-  }
-
-  private roll(roller: Roller) {
-    const step = 24 / FPS;
-    if (travel(this.map, roller, step, 0, undefined, () => false) === EXPIRED)
-      return false;
-    // Spend range on the contested strip only, so a rear placement can
-    // still reach the fight. Overlapping discs keep diagonal swaths solid.
-    const { col, row, side } = roller;
-    if (
-      roller.remaining === null &&
-      this.map.ownerID(this.map.ref(col, row)) === side
-    )
-      return true;
-    roller.remaining = (roller.remaining ?? 16) - step;
-    this.paintArea(side, roller, 2);
-    return roller.remaining > 0;
-  }
   private flyPod(pod: Starburst) {
-    const contact = (t: number) =>
-      this.cannons.find((g) => g !== pod.source && this.covers(g, t));
+    const contact = (t: number) => {
+      const gun = this.footprints[t];
+      return gun === pod.source ? undefined : gun;
+    };
     // Zero banks stops at the first wet face, including the outer map edge.
     const t = travel(
       this.map,
@@ -816,62 +708,13 @@ export class Arena {
     return false;
   }
   private flyRounds() {
-    const prisms = this.cannons.filter(
-      (g) => g.kind === "prism" && g.disabledUntil <= this.ticks,
-    );
-    const extra: Round[] = [];
     let active = 0;
     for (const shot of this.rounds) {
       const side = shot.side;
       const tile = travel(this.map, shot, 48 / FPS, this.rules.banks, (at) => {
-        this.impacts.push({
-          ...at,
-          side,
-          effect: shot.pinball ? "split" : "bank",
-        });
-        if (!shot.pinball) return;
-        // Start both children just inside the dry face, never on an
-        // ambiguous grid line. Only the original can split again at sea.
-        const origin = { x: shot.col + 0.5, y: shot.row + 0.5 };
-        for (const k of [-0.42, 0.42]) {
-          const child = launch(
-            side,
-            { x: shot.dx - k * shot.dy, y: shot.dy + k * shot.dx },
-            origin,
-          );
-          child.split = shot.split;
-          extra.push(child);
-        }
+        this.impacts.push({ ...at, side, effect: "bank" });
       });
       if (tile === null) {
-        if (!shot.split && prisms.length) {
-          const prism = prisms.find(
-            (g) =>
-              g.hp > 0 &&
-              g.side === side &&
-              Math.abs(g.x - shot.x) <= BASE_RADIUS &&
-              Math.abs(g.y - shot.y) <= BASE_RADIUS,
-          );
-          if (prism) {
-            prism.lastShot = this.ticks;
-            this.impacts.push({
-              x: prism.x,
-              y: prism.y,
-              side,
-              effect: "prism",
-            });
-            shot.split = true;
-            for (const k of [-0.38, 0.38]) {
-              const child = launch(
-                side,
-                { x: shot.dx - k * shot.dy, y: shot.dy + k * shot.dx },
-                prism,
-              );
-              child.split = true;
-              extra.push(child);
-            }
-          }
-        }
         this.rounds[active++] = shot;
       } else if (tile !== EXPIRED) {
         const at = this.position(tile);
@@ -888,7 +731,6 @@ export class Arena {
       }
     }
     this.rounds.length = active;
-    this.rounds.push(...extra);
   }
   step() {
     this.impacts.length = 0;
@@ -901,11 +743,8 @@ export class Arena {
         this.troops[side] + this.income(side) / FPS,
       );
     for (const bot of this.opponents) this.deployOpponent(bot);
-    // A lightning strike can destroy a later structure during this loop.
-    for (const gun of [...this.cannons]) if (gun.hp > 0) this.updateGun(gun);
+    for (const gun of this.cannons) this.updateGun(gun);
     this.flyRounds();
-    for (let i = this.rollers.length - 1; i >= 0; i--)
-      if (!this.roll(this.rollers[i])) this.rollers.splice(i, 1);
     for (let i = 0; i < this.pods.length;) {
       if (this.flyPod(this.pods[i])) i++;
       else this.pods.splice(i, 1);

@@ -7,15 +7,13 @@ import {
   FPS,
   GOAL,
   CAPACITY,
-  MAX_CANNONS,
   MAX_HP,
   FRAGMENTS,
   MORTAR_RADIUS,
   MORTAR_START,
   MAX_TROOPS,
   isTroop,
-  weaponKinds,
-  buildingKinds,
+  structureKinds,
   defaultRules,
   kinds,
   weapons,
@@ -110,25 +108,42 @@ describe("ColorWars deployment", () => {
     expect(a.troops[BLUE]).toBe(CAPACITY);
     expect(a.count(BLUE)).toBe(1);
   });
-  it("allows independently timed weapons of all kinds up to the team limit", () => {
+  it("lets both teams keep building beyond six while charging the full price", () => {
     const a = practice();
-    for (let n = 1; n <= MAX_CANNONS; n++) {
-      a.troops[BLUE] = CAPACITY;
-      let t = 0;
-      while (t < WIDTH * HEIGHT && a.placementError(BLUE, t)) t++;
-      expect(t).toBeLessThan(WIDTH * HEIGHT);
-      expect(a.build(BLUE, t, kinds[n % 3])).toBe(n < MAX_CANNONS);
+    for (const side of a.players) {
+      for (let n = 0; n < 12; n++) {
+        a.troops[side] = CAPACITY;
+        let t = 0;
+        while (t < a.tileCount && a.placementError(side, t)) t++;
+        expect(t).toBeLessThan(a.tileCount);
+        const kind = structureKinds[n % structureKinds.length];
+        expect(a.build(side, t, kind)).toBe(true);
+        expect(a.troops[side]).toBe(CAPACITY - weapons[kind].cost);
+        expect(a.placementError(side, t)).toBe("tooClose");
+      }
+      a.troops[side] = 0;
+      expect(a.weaponError(side, "cannon")).toBe("low");
     }
-    expect(a.troops[BLUE]).toBe(CAPACITY);
-    expect(a.count(BLUE)).toBe(MAX_CANNONS);
-    expect(a.build(RED, a.map.ref(67, 17), "mortar")).toBe(true);
+    expect(a.count(BLUE)).toBe(13);
+    expect(a.count(RED)).toBe(12);
     advance(a, 6);
-    expect(a.cannons.every((g) => g.lastShot > 0)).toBe(true);
-    expect(a.cannons[0].period).not.toBe(a.cannons[3].period);
-    expect(a.shells).toHaveLength(3);
-    expect(a.pods).toHaveLength(2);
+    expect(a.cannons[0].period).not.toBe(a.cannons[1].period);
+    expect(a.shells).toHaveLength(6);
+    expect(a.pods).toHaveLength(4);
   });
-  it.each([...weaponKinds, ...buildingKinds])(
+  it("sends troops when every site on the computer's land is occupied", () => {
+    const a = new Arena();
+    expect(a.build(BLUE, a.map.ref(16, 22), "recruiter")).toBe(true);
+    for (let t = 0; t < a.tileCount; t++)
+      if (!a.placementError(RED, t)) {
+        a.troops[RED] = CAPACITY;
+        expect(a.build(RED, t, "recruiter")).toBe(true);
+      }
+    expect(a.count(RED)).toBeGreaterThan(6);
+    advance(a, 30);
+    expect(a.unitCount(RED)).toBeGreaterThan(0);
+  });
+  it.each(structureKinds)(
     "keeps an undamaged %s active past 24 seconds",
     (kind) => {
       const a = practice(kind);
@@ -141,7 +156,7 @@ describe("ColorWars deployment", () => {
       expect(a.troops[BLUE]).toBe(CAPACITY);
     },
   );
-  it("chips health on the casing and frees a slot at zero without needing to capture the center", () => {
+  it("chips health on the casing and clears the site at zero without needing to capture the center", () => {
     const a = practice();
     const gun = a.cannons[0];
     for (let t = 0; t < 13; t++) {
@@ -159,20 +174,12 @@ describe("ColorWars deployment", () => {
   });
   it("applies one mortar splash hit per blast at the edge without hitting friendly weapons", () => {
     const a = practice("mortar");
-    const tile = a.map.ref(60, 22);
-    expect(a.build(RED, tile, "prism")).toBe(true);
+    const tile = a.map.ref(50, 22);
+    expect(a.build(RED, tile, "recruiter")).toBe(true);
     const target = a.cannons[1];
     advance(a, 63);
-    expect(target.hp).toBe(MAX_HP);
-    advance(a, weapons.mortar.interval);
     expect(target.hp).toBe(MAX_HP - 35);
     expect(a.map.ownerID(tile)).toBe(RED);
-    advance(a, weapons.mortar.interval);
-    expect(target.hp).toBe(MAX_HP - 70);
-    expect(a.map.ownerID(tile)).toBe(RED);
-    advance(a, weapons.mortar.interval);
-    expect(a.count(RED)).toBe(0);
-    expect(a.map.ownerID(tile)).toBe(BLUE);
     expect(a.cannons[0].hp).toBe(MAX_HP);
   });
   it("destroys even the last weapon when its tile changes color", () => {
@@ -214,43 +221,38 @@ describe("Automatic weapons", () => {
     expect(a.rounds.length).toBeGreaterThan(12);
     expect(new Set(a.rounds.map((r) => r.dy)).size).toBeGreaterThan(10);
   });
-  it("grows each mortar impact by one ring around the marked spot before reacquiring", () => {
+  it("marks the closest ground for each shell and grows one ring per impact", () => {
     const a = practice("mortar");
-    const initial = a.land[BLUE];
-    advance(a, 6);
-    const { target, lands } = a.shells[0];
-    expect(target).toEqual({ x: 55.5, y: home.y });
-    expect(target).toEqual(a.mortarTarget(BLUE, a.cannons[0].tile));
-    advance(a, lands - a.ticks - 1);
-    expect(a.land[BLUE]).toBe(initial);
-    a.step();
-    expect(a.shells).toHaveLength(0);
     const gun = a.cannons[0];
+    expect(gun.target).toEqual({ x: 46.5, y: home.y });
+    let previous = 0;
     for (let r = MORTAR_START; r <= MORTAR_RADIUS; r++) {
-      if (r > MORTAR_START) advance(a, weapons.mortar.interval);
+      const target = gun.target;
+      expect(gun.radius).toBe(r);
+      advance(a, gun.nextVolley - a.ticks);
+      expect(a.shells[0]).toMatchObject({ target, radius: r });
+      advance(a, a.shells[0].lands - a.ticks);
       expect(a.impacts).toContainEqual(
         expect.objectContaining({ ...target, effect: "mortar", radius: r }),
       );
-      expect(a.changed.length).toBeGreaterThan(0);
+      expect(a.changed.length).toBeGreaterThan(previous);
+      previous = a.changed.length;
       expect(a.changed.every(({ tile }) => a.map.isLand(tile))).toBe(true);
-      expect(a.map.ownerID(a.map.ref(55 + r, 22))).toBe(BLUE);
-      expect(a.map.ownerID(a.map.ref(55 + r, 23))).toBe(RED);
-      if (r === MORTAR_START) expect(a.land[BLUE] - initial).toBe(13);
-      if (r < MORTAR_RADIUS) {
-        expect(gun.target).toEqual(target);
-        expect(gun.radius).toBe(r + 1);
-      }
+      expect(gun.target).not.toEqual(target);
+      expect(gun.target).toEqual(a.mortarTarget(BLUE, gun.tile));
     }
     expect(gun.radius).toBe(MORTAR_START);
-    expect(gun.target).not.toEqual(target);
     expect(a.income(RED)).toBeGreaterThan(a.income(BLUE));
   });
-  it("clips a coastal blast to dry land and preserves territory totals", () => {
+  it("keeps a launched shell on its marker and clips a coastal blast to dry land", () => {
     const a = new Arena({ ...defaultRules, opponent: 0 });
     expect(a.build(BLUE, a.map.ref(37, 3), "mortar")).toBe(true);
-    a.cannons[0].target = { x: 51.5, y: 0.5 };
-    advance(a, 63);
-    expect(a.changed.length).toBeGreaterThan(0);
+    a.rounds.push(launch(RED, straight, { x: 42.5, y: 0.5 }));
+    advance(a, 6);
+    expect(a.shells[0].target).toEqual({ x: 42.5, y: 0.5 });
+    a.rounds.push(launch(RED, straight, { x: 36.5, y: 3.5 }));
+    advance(a, 57);
+    expect(a.changed.map((c) => c.tile)).toContain(a.map.ref(42, 0));
     expect(a.changed.length).toBeLessThan(13);
     expect(a.changed.every(({ tile }) => a.map.isLand(tile))).toBe(true);
     expect(a.land.reduce((n, m) => n + m)).toBe(a.map.numLandTiles());
@@ -306,8 +308,9 @@ describe("Automatic weapons", () => {
   it("ignores its own launcher and bursts harmlessly against another friendly weapon", () => {
     const a = practice("starburst");
     a.troops[BLUE] = 10;
+    advance(a, 6);
     a.build(BLUE, a.map.ref(30, 22), "mortar");
-    advance(a, 15);
+    advance(a, 9);
     expect(a.pods).toHaveLength(1);
     a.step();
     expect(a.pods).toHaveLength(0);
@@ -536,118 +539,92 @@ describe("Match outcomes", () => {
 });
 
 describe("Target selection and new deployments", () => {
-  it("picks the closer enemy, narrows the sweep and reverses when the target changes", () => {
+  it("breaks an active tower lock when a closer tile changes hands", () => {
+    const a = practice();
+    expect(a.build(RED, a.map.ref(47, 22), "recruiter")).toBe(true);
+    const [gun, tower] = a.cannons;
+    advance(a, 10);
+    expect(gun.heading.x).toBeCloseTo(1);
+    const pocket = a.map.ref(14, 14);
+    a.rounds.push(launch(RED, straight, { x: 14.5, y: 14.5 }));
+    advance(a, 18);
+    expect(tower.hp).toBe(MAX_HP);
+    expect(gun.heading.y).toBeLessThan(-0.95);
+    expect(a.map.ownerID(pocket)).toBe(RED);
+    advance(a, 42);
+    expect(a.map.ownerID(pocket)).toBe(BLUE);
+  });
+  it("recaptures an isolated enemy tile before turning back to a tower", () => {
     const a = practice();
     const gun = a.cannons[0];
-    const far = a.map.ref(58, 14);
-    expect(a.build(RED, far, "prism")).toBe(true);
-    // A red foothold behind the blue cannon.
+    const far = a.map.ref(37, 14);
     const behind = a.map.ref(7, 22);
-    a.rounds.push(launch(RED, straight, { x: 7.5, y: 22.5 }));
+    a.rounds.push(
+      launch(RED, straight, { x: 37.5, y: 14.5 }),
+      launch(RED, straight, { x: 7.5, y: 22.5 }),
+    );
     a.step();
-    expect(a.build(RED, behind, "prism")).toBe(true);
+    expect(a.build(RED, far, "recruiter")).toBe(true);
     advance(a, 5);
     expect(gun.forward.x).toBeLessThan(-0.99);
     expect(a.rounds[0].dx).toBeLessThan(-0.95);
     expect(a.rounds[0].side).toBe(BLUE);
-    a.rounds.push(launch(BLUE, straight, { x: 7.5, y: 22.5 }));
     // The early shots stay in flight. The gun holds fire as it turns.
     advance(a, 24);
-    expect(gun.lastShot).toBeLessThanOrEqual(10);
+    expect(a.map.ownerID(behind)).toBe(BLUE);
     const lastShot = gun.lastShot;
     advance(a, 18);
     expect(gun.lastShot).toBe(lastShot);
     expect(Math.abs(gun.forward.y)).toBeGreaterThan(0.7);
     advance(a, 58);
     expect(a.count(RED)).toBe(1);
-    expect(gun.forward.x).toBeGreaterThan(0.95);
+    expect(gun.forward.x).toBeGreaterThan(0.9);
     expect(gun.forward.y).toBeLessThan(-0.1);
-    expect(gun.spread).toBeLessThan(0.025);
+    expect(gun.spread).toBeLessThan(0.04);
     expect(gun.lastShot).toBeGreaterThan(100);
   });
-  it("leads moving troops, ignoring a more distant enemy structure", () => {
+  it.each(["cannon", "mortar", "starburst"] as const)(
+    "aims %s at a one-cell incursion off the old scan angles ahead of a distant base",
+    (kind) => {
+      const a = practice(kind);
+      expect(a.build(RED, a.map.ref(55, 25), "recruiter")).toBe(true);
+      const spot = { x: 5.5, y: 19.5 };
+      a.rounds.push(launch(RED, straight, spot));
+      advance(a, 6);
+      if (kind === "mortar") expect(a.shells[0].target).toEqual(spot);
+      else {
+        const shot = kind === "starburst" ? a.pods[0] : a.rounds[0];
+        expect(shot.dx).toBeLessThan(-0.9);
+        expect(shot.dy / shot.dx).toBeCloseTo(3 / 11, 1);
+      }
+    },
+  );
+  it("picks a closer tower by its casing and leads a still closer Runner", () => {
     const a = practice();
-    expect(a.build(RED, a.map.ref(55, 25), "prism")).toBe(true);
-    expect(a.build(RED, a.map.ref(48, 18), "runner")).toBe(true);
+    a.rounds.push(
+      launch(RED, straight, { x: 27.5, y: 21.5 }),
+      launch(RED, straight, { x: 6.5, y: 22.5 }),
+    );
+    a.step();
+    expect(a.build(RED, a.map.ref(27, 21), "recruiter")).toBe(true);
+    expect(a.forward(BLUE, a.cannons[0].tile).x).toBeGreaterThan(0.9);
+    expect(a.build(RED, a.map.ref(27, 21), "runner")).toBe(true);
     const runner = a.units[0];
-    runner.dx = 0;
-    runner.dy = -1;
+    Object.assign(runner, { x: 21.5, y: 20.5, dx: 0, dy: -1 });
     const dir = a.forward(BLUE, a.cannons[0].tile);
     expect(dir.x).toBeGreaterThan(0);
     expect(dir.y / dir.x).toBeLessThan(
       (runner.y - home.y) / (runner.x - home.x),
     );
   });
-  it("aims Starburst at the nearest clear base even across deep enemy territory", () => {
+  it("steers Starburst around a friendly building while aiming at the front", () => {
     const a = practice("starburst");
-    a.troops[BLUE] = CAPACITY;
-    expect(a.build(BLUE, a.map.ref(34, 22), "prism")).toBe(true);
-    expect(a.build(RED, a.map.ref(55, 22), "prism")).toBe(true);
-    expect(a.build(RED, a.map.ref(77, 9), "prism")).toBe(true);
+    a.troops[BLUE] = 10;
+    expect(a.build(BLUE, a.map.ref(34, 22), "recruiter")).toBe(true);
     advance(a, 6);
-    expect(a.pods[0].dy).toBeLessThan(-0.19);
-    advance(a, 57);
-    expect(a.cannons.map((g) => g.hp)).toEqual([100, 100, 100, 60]);
-  });
-  it("plans a ricochet and splits only the original Pinball on a bank", () => {
-    const a = practice("pinball");
-    const g = a.cannons[0];
-    advance(a, 6);
-    expect(a.rounds[0].pinball).toBe(true);
-    g.nextVolley = Infinity;
-    for (let i = 0; i < 130 && a.rounds.length === 1; i++) a.step();
-    expect(a.rounds).toHaveLength(3);
-    expect(a.rounds.filter((r) => r.pinball)).toHaveLength(1);
-    expect(a.impacts.some((f) => f.effect === "split")).toBe(true);
-    expect(a.rounds.every((r) => a.map.isLand(a.map.ref(r.col, r.row)))).toBe(
-      true,
-    );
-  });
-  it("only splits friendly rounds at Prism and never feeds the same fan back in", () => {
-    const a = practice("prism");
-    a.rounds.push(launch(BLUE, straight, home));
-    a.step();
-    expect(a.rounds).toHaveLength(3);
-    expect(a.rounds.every((r) => r.split && r.side === BLUE)).toBe(true);
-    expect(new Set(a.rounds.map((r) => r.dy)).size).toBe(3);
-    advance(a, 3);
-    expect(a.rounds).toHaveLength(3);
-    a.rounds.push(launch(RED, straight, home));
-    a.step();
-    expect(a.rounds).toHaveLength(3);
-    expect(a.count(BLUE)).toBe(0);
-  });
-  it("disables the nearest hostile base, paints its perimeter and lets it resume", () => {
-    const a = practice("thunderbolt");
-    const tile = a.map.ref(54, 22);
-    a.troops[RED] = CAPACITY;
-    expect(a.build(RED, a.map.ref(77, 26), "prism")).toBe(true);
-    expect(a.build(RED, tile, "cannon")).toBe(true);
-    const far = a.cannons[1],
-      near = a.cannons[2];
-    advance(a, 6);
-    expect(far.hp).toBe(MAX_HP);
-    expect(near.hp).toBe(80);
-    expect(near.disabledUntil).toBe(96);
-    expect(a.map.ownerID(tile)).toBe(RED);
-    expect(a.map.ownerID(tile + 1)).toBe(BLUE);
-    advance(a, 89);
-    expect(near.lastShot).toBeLessThan(0);
-    a.step();
-    expect(near.lastShot).toBe(96);
-  });
-  it("rolls a bounded five-tile strip from the live border", () => {
-    const a = practice("roller");
-    advance(a, 10);
-    expect(a.rollers).toHaveLength(1);
-    expect(a.changed).toHaveLength(0);
-    advance(a, 140);
-    expect(a.rollers).toHaveLength(0);
-    for (let y = 20; y <= 24; y++)
-      for (let x = 46; x < 61; x++)
-        expect(a.map.ownerID(a.map.ref(x, y))).toBe(BLUE);
-    expect(a.map.ownerID(a.map.ref(57, 25))).toBe(RED);
-    expect(a.map.ownerID(a.map.ref(65, 22))).toBe(RED);
+    expect(Math.abs(a.pods[0].dy)).toBeGreaterThan(0.14);
+    advance(a, 30);
+    expect(a.pods[0].x).toBeGreaterThan(46);
   });
   it("applies the Recruiter bonus only while active", () => {
     const a = practice("recruiter");
