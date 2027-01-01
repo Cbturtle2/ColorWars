@@ -46,6 +46,19 @@
               <path d="M9 9a3 3 0 1 1 5 2.2c-1 .8-2 1-2 2.2M12 16.5v.1" />
             </svg>
           </button>
+          <button id="styles" data-name="styles" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 2.5C6.6 2.5 2 6.5 2 12a9.7 9.7 0 0 0 10 9.5c2.3 0 3-1.7 2-3.3s-.3-3.4 2.2-3.4H18c2.8 0 4-2 4-4.2 0-4.5-4.8-8.1-10-8.1Z"
+              />
+              <g stroke="none">
+                <circle cx="6.7" cy="13.8" r="1.55" fill="#7adfff" />
+                <circle cx="8" cy="8.6" r="1.55" fill="#84ef98" />
+                <circle cx="13" cy="6.9" r="1.55" fill="#ffdc49" />
+                <circle cx="17.4" cy="9.8" r="1.55" fill="#ff8b88" />
+              </g>
+            </svg>
+          </button>
           <button id="settings" data-name="settings">
             <svg viewBox="0 0 24 24">
               <path d="M3 6h9m5 0h4M3 12h3m5 0h10M3 18h9m5 0h4" />
@@ -181,7 +194,14 @@
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
       </button>
       <div class="brand">Color<span>Wars</span></div>
-      <h2 id="title"></h2>
+      <div class="modalHeading">
+        <h2 id="title"></h2>
+        <span id="styleName" aria-live="polite"></span>
+      </div>
+      <section id="stylePicker" hidden>
+        <div id="styleRoster" role="group" aria-labelledby="styleName"></div>
+        <div id="styleOptions" role="group" aria-labelledby="title"></div>
+      </section>
       <div id="instructions" hidden>
         <p id="win"></p>
         <p id="recruit"></p>

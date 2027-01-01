@@ -18,8 +18,9 @@ import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { weapon, shell, disk, pine, rock } from "./Art";
 import { IslandView } from "./IslandView";
-import { mobile } from "./MobileArt";
+import { drawModel } from "./Miniatures";
 import { team, pellet } from "./Palette";
+import type { Style } from "./Style";
 import { drawTileFlip } from "./TileFlip";
 
 const shades = [
@@ -45,6 +46,7 @@ export class Board {
   private readonly placed = new WeakMap<Cannon, number>();
   private readonly shots = new Map<Side, HTMLCanvasElement>();
   private size = 1;
+  private detail: "small" | "large" = "large";
   private scale = 1;
   private ox = 0;
   private oy = 0;
@@ -64,6 +66,7 @@ export class Board {
     size: number;
   })[] = [];
   kind: Kind = "cannon";
+  style: Style = "arcade";
   showSites = false;
   hoverTile = -1;
 
@@ -109,6 +112,7 @@ export class Board {
     this.tall = height > width * 1.1;
     this.view = new IslandView(this.cols, this.rows, this.tall);
     this.size = Math.min(width / this.view.width, height / this.view.height);
+    this.detail = this.size < 12 ? "small" : "large";
     this.ox = (width - (this.tall ? this.rows : this.cols) * this.size) / 2;
     this.oy = height / 2 - this.view.offsetY * this.size;
     this.dirty = true;
@@ -340,7 +344,7 @@ export class Board {
       const dir = this.game.forward(BLUE, tile, kind);
       const bearing =
         kind === "starburst" ? 0 : this.view.bearing(p, dir.x, dir.y);
-      weapon(c, kind, BLUE, bearing, 0);
+      weapon(c, kind, BLUE, bearing, 0, this.style, this.detail);
       c.restore();
     }
     if (valid && kind === "mortar")
@@ -380,7 +384,15 @@ export class Board {
     c.fillStyle = "#10205342";
     c.fill();
     c.scale(2.4, 2.4);
-    weapon(c, gun.kind, gun.side, bearing, motion ? recoil : 0);
+    weapon(
+      c,
+      gun.kind,
+      gun.side,
+      bearing,
+      motion ? recoil : 0,
+      this.style,
+      this.detail,
+    );
     const left = gun.hp / MAX_HP;
     if (this.game.ticks - gun.lastHit < 8)
       disk(c, 0, 0, 1.17, "#ffaf6933", "#fff3b4", 0.075);
@@ -430,7 +442,21 @@ export class Board {
     c.save();
     c.translate(p.x, p.y);
     c.scale(size * p.scale, size * p.scale);
-    mobile(c, unit.kind, unit.side, bearing, time * 16 + unit.paint);
+    c.beginPath();
+    const radius = unit.kind === "bulldozer" ? 1 : 0.57;
+    c.ellipse(0.12, 0.75, radius, radius * 0.43, 0, 0, 2 * Math.PI);
+    c.fillStyle = "#0715375e";
+    c.fill();
+    drawModel(
+      c,
+      unit.kind,
+      unit.side,
+      this.style,
+      bearing,
+      0,
+      time * 16 + unit.paint,
+      this.detail,
+    );
     if (unit.hp < troopHP[unit.kind]) {
       c.fillStyle = "#091d35";
       c.fillRect(-0.84, 1.04, 1.68, 0.25);

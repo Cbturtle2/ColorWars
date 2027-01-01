@@ -17,8 +17,9 @@ import {
 } from "@openfront/engine-lib/colorwars/Arena";
 import { colorwars } from "resources/lang/en.json";
 import { setStandaloneTranslations, translateText } from "../Translate";
-import { team, weapon } from "./Art";
+import { team } from "./Art";
 import { Board } from "./Board";
+import { paintIcon, StylePicker } from "./StylePicker";
 import "./Game.css";
 
 setStandaloneTranslations(
@@ -43,6 +44,7 @@ document.querySelectorAll<HTMLElement>("[data-name]").forEach((e) => {
 
 const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
+const stylePicker = new StylePicker(text);
 const scores = new Map<Side, HTMLElement>();
 const limits = { maxTroops: MAX_TROOPS };
 put("recruit", text("recruit", limits));
@@ -54,7 +56,7 @@ let time = 1;
 let feedbackUntil = 0;
 let accumulator = 0;
 let lastFrame = performance.now();
-let sheet = "" as "help" | "settings" | "pause" | "end" | "";
+let sheet = "" as "help" | "settings" | "styles" | "pause" | "end" | "";
 const modes = el("modes");
 const categories = [
   { id: "structures", items: structureKinds, keys: "123as" },
@@ -80,11 +82,7 @@ const buttons = categories.flatMap((category) => {
     icon.className = "unitIcon";
     icon.width = icon.height = 144;
     icon.setAttribute("aria-hidden", "true");
-    const c = icon.getContext("2d")!;
-    c.translate(72, 72);
-    c.scale(49, 49);
-    const bearing = kind === "cannon" || kind === "bulldozer" ? 0.44 : 0;
-    weapon(c, kind, BLUE, bearing, 0);
+    paintIcon(icon, kind, stylePicker.current);
     const info = document.createElement("span");
     info.className = "text";
     const title = document.createElement("span");
@@ -100,7 +98,7 @@ const buttons = categories.flatMap((category) => {
     shortcuts.set(shortcut, activate);
     b.addEventListener("click", activate);
     modes.append(b);
-    return { b, kind, category };
+    return { b, kind, category, icon };
   });
 });
 
@@ -175,6 +173,7 @@ function showStandings() {
 function start(rules: Rules) {
   game = new Arena(rules, Math.floor(performance.now()));
   board = new Board(canvas, game);
+  board.style = stylePicker.current;
   for (const group of categories) group.selected = group.items[0];
   choose(categories[0], structureKinds[0], false);
   time = 1;
@@ -283,6 +282,9 @@ function hide() {
 function show(page: Exclude<typeof sheet, "">) {
   clearPreview();
   sheet = page;
+  modal.classList.toggle("stylesSheet", page === "styles");
+  el("stylePicker").hidden = page !== "styles";
+  if (page === "styles") stylePicker.open();
   el("close").hidden = page === "end";
   el("rules").hidden = page !== "settings";
   el("instructions").hidden = page !== "help";
@@ -291,7 +293,7 @@ function show(page: Exclude<typeof sheet, "">) {
     game.players.length > 2 && (page === "pause" || page === "end");
   el("standings").hidden = !standings;
   if (standings) showStandings();
-  el("secondary").hidden = page === "help" || page === "settings";
+  el("secondary").hidden = page !== "pause" && page !== "end";
   if (page === "settings") {
     for (const key of Object.keys(defaultRules) as (keyof Rules)[])
       select(key).value = String(game.rules[key]);
@@ -317,19 +319,38 @@ function show(page: Exclude<typeof sheet, "">) {
     put("secondary", text("settings"));
   } else {
     put("title", text(page === "pause" ? "paused" : page));
-    put("primary", text(page === "settings" ? "new" : "resume"));
+    put(
+      "primary",
+      text(
+        page === "settings"
+          ? "new"
+          : page === "styles"
+            ? "applyStyle"
+            : "resume",
+      ),
+    );
     put("secondary", text("restart"));
   }
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
-  el("primary").focus({ preventScroll: true });
+  if (page === "styles") {
+    el("styleOptions")
+      .querySelector<HTMLButtonElement>('[aria-pressed="true"]')!
+      .focus();
+  } else {
+    el("primary").focus({ preventScroll: true });
+  }
 }
 function dismiss() {
   if (game.result) show("end");
   else hide();
 }
 el("primary").onclick = () => {
-  if (sheet === "settings") {
+  if (sheet === "styles") {
+    board.style = stylePicker.apply();
+    for (const { icon, kind } of buttons) paintIcon(icon, kind, board.style);
+    hide();
+  } else if (sheet === "settings") {
     const r = { ...defaultRules };
     for (const k of Object.keys(r) as (keyof Rules)[])
       r[k] = Number(select(k).value);
@@ -357,7 +378,7 @@ modal.addEventListener("click", (e) => {
   )
     dismiss();
 });
-for (const page of ["help", "settings", "pause"] as const)
+for (const page of ["help", "styles", "settings", "pause"] as const)
   el(page).onclick = () => show(page);
 
 window.addEventListener("keydown", (e) => {
@@ -402,4 +423,6 @@ function frame(stamp: number) {
   requestAnimationFrame(frame);
 }
 start({ ...defaultRules });
+if (new URLSearchParams(window.location.search).get("styles") === "1")
+  show("styles");
 requestAnimationFrame(frame);

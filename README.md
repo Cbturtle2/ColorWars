@@ -15,6 +15,8 @@ Open [localhost:9000](http://localhost:9000). The default match is a duel. Open 
 
 ## Build and play
 
+Open [Art style](http://localhost:9000/?styles=1) or click the palette in the top bar to compare ten styles on all eight units. The match pauses while you preview. **Apply style** updates the battlefield and deployment cards together. The browser remembers your choice when local storage is available. Close the gallery to keep the previous style.
+
 Choose **Structures** for weapons and buildings or **Troops** for mobile units, then select an item and click or tap blue land. Cannon starts selected. Your selection stays active until you switch. The keyboard shortcuts below work from any category.
 
 | Key | Deployment | Troop cost |
@@ -43,7 +45,9 @@ Choose **Structures** for weapons and buildings or **Troops** for mobile units, 
 - Run `npm run typecheck` to check TypeScript across the workspaces.
 - Run `npm run build` to generate the static site in `static/`, then `npm run preview` to try that build locally.
 
-[The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) combines a 3D perspective view of the island, cannon barrels, projectiles and flipping tiles with illustrated sprites on canvas. The original multiplayer code remains in the repository for reference. The ColorWars entry point does not load it. The static build includes only the assets in `public/` and the imported client modules.
+[The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) projects the island, flipping tiles and projectiles in perspective. The [miniature renderer](src/client/colorwars/Miniatures.ts) builds troops, buildings and weapons from 3D geometry, shades their visible surfaces and caches poses for use on canvas. Styles change only the visuals.
+
+The original multiplayer code remains in the repository for reference. The ColorWars entry point does not load it. The static build includes only the assets in `public/` and the imported client modules.
 
 ## Origin and license
 
