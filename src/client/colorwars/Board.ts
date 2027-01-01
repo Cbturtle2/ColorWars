@@ -17,8 +17,10 @@ import { troopHP, type Troop } from "@openfront/engine-lib/colorwars/Troops";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
 import { weapon, shell, disk, pine, rock } from "./Art";
+import { IslandView } from "./IslandView";
 import { mobile } from "./MobileArt";
-import { team, dark, pellet } from "./Palette";
+import { team, pellet } from "./Palette";
+import { drawTileFlip } from "./TileFlip";
 
 const shades = [
   ["#ebce88", "#f5d995", "#f0d18b", "#f4d591", "#eccc80"],
@@ -47,6 +49,7 @@ export class Board {
   private ox = 0;
   private oy = 0;
   private tall = false;
+  private view!: IslandView;
   private dirty = true;
   private w = 0;
   private h = 0;
@@ -104,18 +107,14 @@ export class Board {
     this.canvas.width = this.cache.width = Math.round(width * this.scale);
     this.canvas.height = this.cache.height = Math.round(height * this.scale);
     this.tall = height > width * 1.1;
-    const cols = this.tall ? this.rows : this.cols,
-      rows = this.tall ? this.cols : this.rows;
-    this.size = Math.min(
-      width / (cols + 1.4 * SCALE),
-      height / (rows + 1.35 * SCALE),
-    );
-    this.ox = (width - cols * this.size) / 2;
-    this.oy = (height - (rows + 0.19 * SCALE) * this.size) / 2;
+    this.view = new IslandView(this.cols, this.rows, this.tall);
+    this.size = Math.min(width / this.view.width, height / this.view.height);
+    this.ox = (width - (this.tall ? this.rows : this.cols) * this.size) / 2;
+    this.oy = height / 2 - this.view.offsetY * this.size;
     this.dirty = true;
   }
-  private screen({ x, y }: Point): Point {
-    return this.tall ? { x: y, y: this.cols - x } : { x, y };
+  private screen({ x, y }: Point, z = 0) {
+    return this.view.project(x, y, z);
   }
   private cell(t: number) {
     return this.screen({
@@ -125,10 +124,13 @@ export class Board {
   }
   tileAt(clientX: number, clientY: number) {
     const box = this.canvas.getBoundingClientRect();
-    const x = Math.floor((clientX - box.left - this.ox) / this.size);
-    const y = Math.floor((clientY - box.top - this.oy) / this.size);
-    const col = this.tall ? this.cols - 1 - y : x;
-    const row = this.tall ? x : y;
+    if (!this.size) return -1;
+    const point = this.view.ground(
+      (clientX - box.left - this.ox) / this.size,
+      (clientY - box.top - this.oy) / this.size,
+    );
+    const col = Math.floor(point.x),
+      row = Math.floor(point.y);
     const map = this.game.map;
     return map.isValidCoord(col, row) ? map.ref(col, row) : -1;
   }
@@ -179,59 +181,27 @@ export class Board {
       c.fill();
     }
     const map = this.game.map;
-    const island = new Path2D();
-    for (let col = 0; col < this.cols; col += SCALE)
-      for (let row = 0; row < this.rows; row += SCALE) {
-        if (!map.isLand(map.ref(col, row))) continue;
-        const p = this.screen({ x: col + SCALE / 2, y: row + SCALE / 2 });
-        island.roundRect(
-          p.x / SCALE - 0.507,
-          p.y / SCALE - 0.507,
-          1.014,
-          1.014,
-          0.1,
-        );
-      }
-    // One continuous silhouette below the tiles: shoals, foam and cliff.
-    for (const [dy, lw, fill] of [
-      [0.19, 1.72, "#25c3d829"],
-      [0.2, 1.28, "#23c9d450"],
-      [0.22, 0.87, "#2aded6a6"],
-      [0.24, 0.58, "#76f8e3"],
-      [0.24, 0.34, "#defdf2"],
-      [0.27, 0.095, "#164464"],
-      [0.21, 0.06, "#864d43"],
-      [0.14, 0.052, "#c5794b"],
-      [0.07, 0.045, "#f4ac63"],
-      [0, 0.055, "#16404f"],
-    ] as const) {
-      c.save();
-      c.translate(0, dy);
-      c.lineWidth = lw;
-      c.strokeStyle = fill;
-      c.stroke(island);
-      c.fillStyle = fill;
-      c.fill(island);
-      c.restore();
-    }
     c.scale(1 / SCALE, 1 / SCALE);
+    this.view.coastline(c, map);
     for (let t = 0; t < this.game.tileCount; t++)
       if (map.isLand(t)) this.paint(c, t);
     this.dirty = false;
   }
   private paint(c: CanvasRenderingContext2D, t: number) {
-    const { x, y } = this.cell(t);
+    c.save();
+    this.view.flatten(c, this.cell(t));
     c.fillStyle = shades[this.game.map.ownerID(t)][this.tint[t]];
-    c.fillRect(x - 0.51, y - 0.51, 1.02, 1.02);
+    c.fillRect(-0.517, -0.517, 1.034, 1.034);
     // Light the upper bevel and recess the two lower edges. Only the
     // affected pieces of this cached surface change during play.
     c.fillStyle = "#12245430";
-    c.fillRect(x - 0.5, y + 0.375, 1, 0.125);
-    c.fillRect(x + 0.415, y - 0.5, 0.085, 0.875);
+    c.fillRect(-0.5, 0.375, 1, 0.125);
+    c.fillRect(0.415, -0.5, 0.085, 0.875);
     c.fillStyle = "#ffffff32";
-    c.fillRect(x - 0.46, y - 0.49, 0.88, 0.085);
+    c.fillRect(-0.46, -0.49, 0.88, 0.085);
     c.fillStyle = "#ffffff16";
-    c.fillRect(x - 0.5, y - 0.46, 0.07, 0.8);
+    c.fillRect(-0.5, -0.46, 0.07, 0.8);
+    c.restore();
   }
   record(now: number) {
     for (const hit of this.game.impacts) {
@@ -275,26 +245,16 @@ export class Board {
         this.flips.delete(tile);
         continue;
       }
-      const { x, y } = this.cell(tile);
-      const lift = Math.sin(Math.PI * t);
-      const facing = Math.cos(Math.PI * t);
-      const w = 0.5 + 0.14 * lift;
-      const h = Math.max(0.055, Math.abs(facing) * w);
-      const tilt = 0.13 * lift * Math.sign(facing);
-      c.fillStyle = dark[flip.to];
-      c.fillRect(x - 0.5, y - 0.5, 1, 1);
-      const top = y - 0.42 * lift - h;
-      c.beginPath();
-      c.moveTo(x - w + tilt, top);
-      c.lineTo(x + w - tilt, top);
-      c.lineTo(x + w + tilt, top + 2 * h);
-      c.lineTo(x - w - tilt, top + 2 * h);
-      c.closePath();
-      c.fillStyle = shades[t < 0.5 ? flip.from : flip.to][this.tint[tile]];
-      c.fill();
-      c.strokeStyle = "#fffbd2";
-      c.lineWidth = 0.13 * lift;
-      if (lift > 0) c.stroke();
+      const map = this.game.map;
+      drawTileFlip(
+        c,
+        this.view.project,
+        map.x(tile) + 0.5,
+        map.y(tile) + 0.5,
+        t,
+        shades[flip.from][this.tint[tile]],
+        shades[flip.to][this.tint[tile]],
+      );
     }
   }
 
@@ -302,7 +262,7 @@ export class Board {
     const c = this.c;
     const p = this.screen(target);
     c.save();
-    c.translate(p.x, p.y);
+    this.view.flatten(c, p);
     const color = team[side];
     c.setLineDash([0.55, 0.45]);
     disk(
@@ -315,7 +275,9 @@ export class Board {
       0.23,
     );
     if (!preview) disk(c, 0, 0, radius, "transparent", "#ffffffae", 0.1);
-    c.setLineDash([]);
+    c.restore();
+    c.save();
+    c.translate(p.x, p.y);
     // The marker stays readable when tiles are small on portrait screens.
     const size = Math.max(0.86, Math.min(1.6, 11 / this.size));
     c.scale(size, size);
@@ -344,18 +306,20 @@ export class Board {
       c.fillStyle = "#88fff833";
       for (let t = 0; t < this.game.tileCount; t++) {
         if (this.game.placementError(BLUE, t, this.kind)) continue;
-        const { x, y } = this.cell(t);
-        c.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
+        c.save();
+        this.view.flatten(c, this.cell(t));
+        c.fillRect(-0.45, -0.45, 0.9, 0.9);
+        c.restore();
       }
     }
     const tile = this.hoverTile;
     if (tile < 0 || this.game.map.ownerID(tile) !== BLUE) return;
-    const { x, y } = this.cell(tile);
+    const p = this.cell(tile);
     const valid = !this.game.placementError(BLUE, tile, this.kind);
     if (!valid && !this.showSites) return;
     const kind = this.kind;
     c.save();
-    c.translate(x, y);
+    this.view.flatten(c, p);
     disk(
       c,
       0,
@@ -365,18 +329,20 @@ export class Board {
       valid ? "#ffee74" : "#ffcaca",
       0.19,
     );
+    c.restore();
     if (valid) {
+      c.save();
+      c.translate(p.x, p.y);
+      c.scale(p.scale, p.scale);
       c.globalAlpha = 0.63;
       const scale = isTroop(kind) ? (kind === "runner" ? 1.48 : 1.9) : 2.4;
       c.scale(scale, scale);
       const dir = this.game.forward(BLUE, tile, kind);
       const bearing =
-        kind === "starburst"
-          ? 0
-          : Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
+        kind === "starburst" ? 0 : this.view.bearing(p, dir.x, dir.y);
       weapon(c, kind, BLUE, bearing, 0);
+      c.restore();
     }
-    c.restore();
     if (valid && kind === "mortar")
       this.marker(this.game.mortarTarget(BLUE, tile), BLUE, MORTAR_START, true);
   }
@@ -391,13 +357,14 @@ export class Board {
         ? motion
           ? this.game.ticks * 0.019
           : 0
-        : Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
+        : this.view.bearing(p, dir.x, dir.y);
     const recoil = Math.max(
       0,
       1 - (this.game.ticks - gun.lastShot) / (gun.kind === "cannon" ? 2 : 12),
     );
     c.save();
     c.translate(p.x, p.y);
+    c.scale(p.scale, p.scale);
     if (!this.placed.has(gun)) this.placed.set(gun, now);
     const t = motion ? Math.min(1, (now - this.placed.get(gun)!) / 0.24) : 1;
     if (t < 1) {
@@ -408,6 +375,10 @@ export class Board {
       c.globalAlpha = 1;
       c.scale(size, size);
     }
+    c.beginPath();
+    c.ellipse(0.67, 1.37, 2.83, 1.48, 0.25, 0, 2 * Math.PI);
+    c.fillStyle = "#10205342";
+    c.fill();
     c.scale(2.4, 2.4);
     weapon(c, gun.kind, gun.side, bearing, motion ? recoil : 0);
     const left = gun.hp / MAX_HP;
@@ -455,11 +426,10 @@ export class Board {
         : unit.kind === "runner"
           ? Math.max(1.48, 8 / this.size)
           : Math.max(1.91, 8.5 / this.size);
-    const bearing =
-      Math.atan2(unit.dy, unit.dx) - (this.tall ? Math.PI / 2 : 0);
+    const bearing = this.view.bearing(p, unit.dx, unit.dy);
     c.save();
     c.translate(p.x, p.y);
-    c.scale(size, size);
+    c.scale(size * p.scale, size * p.scale);
     mobile(c, unit.kind, unit.side, bearing, time * 16 + unit.paint);
     if (unit.hp < troopHP[unit.kind]) {
       c.fillStyle = "#091d35";
@@ -485,7 +455,6 @@ export class Board {
     c.lineJoin = "round";
     c.lineCap = "round";
     c.save();
-    c.scale(SCALE, SCALE);
     // Small wakes and glints drift just beyond the shore.
     for (let i = 0; i < 410; i++) {
       const index = this.water[i];
@@ -495,22 +464,20 @@ export class Board {
         row = Math.floor(y * SCALE);
       const map = this.game.map;
       if (map.isValidCoord(col, row) && map.isLand(map.ref(col, row))) continue;
-      const p = this.tall
-        ? { x: y + 0.25, y: this.cols / SCALE - x }
-        : { x, y: y + 0.25 };
+      const p = this.view.project(x * SCALE, y * SCALE, -2.8);
       const alpha = 0.5 + 0.5 * Math.sin(i + time * 1.45);
       c.globalAlpha = 0.08 + 0.55 * alpha;
-      const left = p.x + 0.24 * Math.sin(time * 0.8 + i);
+      const left = p.x + 0.72 * Math.sin(time * 0.8 + i);
       c.strokeStyle = "#c4ffff";
-      c.lineWidth = 0.045;
+      c.lineWidth = 0.135;
       c.beginPath();
       c.moveTo(left, p.y);
-      c.lineTo(left + 0.12 + (i % 4) * 0.075, p.y);
+      c.lineTo(left + 0.36 + (i % 4) * 0.225, p.y);
       c.stroke();
       if (i % 6 === 1) {
         c.beginPath();
-        c.moveTo(left + 0.1, p.y - 0.09);
-        c.lineTo(left + 0.1, p.y + 0.09);
+        c.moveTo(left + 0.3, p.y - 0.27);
+        c.lineTo(left + 0.3, p.y + 0.27);
         c.stroke();
       }
     }
@@ -525,28 +492,34 @@ export class Board {
       )
         continue;
       const p = this.cell(prop.tile);
-      if (prop.tree) pine(c, p.x, p.y, prop.size, prop.tile % 2 === 0);
-      else rock(c, p.x, p.y, prop.size * 0.68);
+      if (prop.tree)
+        pine(c, p.x, p.y, prop.size * p.scale, prop.tile % 2 === 0);
+      else rock(c, p.x, p.y, prop.size * 0.68 * p.scale);
     }
     for (const shot of this.game.rounds) {
-      const p = this.screen(shot);
-      const tail = this.screen({
-        x: shot.x - shot.dx * 1.24,
-        y: shot.y - shot.dy * 1.24,
-      });
+      const floor = this.screen(shot);
+      const p = this.screen(shot, 1.1);
+      disk(c, floor.x + 0.23, floor.y + 0.16, 0.38 * p.scale, "#09204a42");
+      const tail = this.screen(
+        {
+          x: shot.x - shot.dx * 1.24,
+          y: shot.y - shot.dy * 1.24,
+        },
+        1.1,
+      );
       const color = pellet[shot.side];
       c.beginPath();
       c.moveTo(tail.x, tail.y);
       c.lineTo(p.x, p.y);
       c.strokeStyle = color + "99";
-      c.lineWidth = 0.47;
+      c.lineWidth = 0.47 * p.scale;
       c.stroke();
       c.drawImage(
         this.pelletSprite(shot.side),
-        p.x - 0.52,
-        p.y - 0.52,
-        1.04,
-        1.04,
+        p.x - 0.52 * p.scale,
+        p.y - 0.52 * p.scale,
+        1.04 * p.scale,
+        1.04 * p.scale,
       );
     }
     for (const unit of this.game.units) this.drawUnit(unit, time);
@@ -555,11 +528,16 @@ export class Board {
       if (gun.kind === "mortar") this.marker(gun.target, gun.side, gun.radius);
     }
     for (const pod of this.game.pods) {
-      const p = this.screen(pod);
-      const end = this.screen({
-        x: pod.x - pod.dx * 3.8,
-        y: pod.y - pod.dy * 3.8,
-      });
+      const p = this.screen(pod, 1.52);
+      const floor = this.screen(pod);
+      disk(c, floor.x + 0.37, floor.y + 0.19, p.scale, "#0719474a");
+      const end = this.screen(
+        {
+          x: pod.x - pod.dx * 3.8,
+          y: pod.y - pod.dy * 3.8,
+        },
+        1.52,
+      );
       c.save();
       c.beginPath();
       c.moveTo(end.x, end.y);
@@ -571,6 +549,7 @@ export class Board {
       c.strokeStyle = "#fffbd8";
       c.stroke();
       c.translate(p.x, p.y);
+      c.scale(p.scale, p.scale);
       shell(c, "starburst", pod.side, motion ? this.game.ticks * 0.13 : 0);
       c.restore();
     }
@@ -579,14 +558,19 @@ export class Board {
       if (s.source.hp <= 0) this.marker(s.target, s.side, s.radius);
       const t = (this.game.ticks - s.launched) / (s.lands - s.launched);
       const height = 4 * t * (1 - t);
-      const p = this.screen({
+      const ground = {
         x: s.origin.x + (s.target.x - s.origin.x) * t,
         y: s.origin.y + (s.target.y - s.origin.y) * t,
-      });
-      disk(c, p.x, p.y, 1.25 - 0.4 * height, "#0819394d");
+      };
+      const shadow = this.screen(ground);
+      const p = this.screen(ground, 2.5 * (1 - t) + 10 * height);
       c.save();
-      c.translate(p.x, p.y - height * 6);
-      const r = 1.12 + 0.55 * height;
+      this.view.flatten(c, shadow);
+      disk(c, 0.46 * height, 0.25 * height, 1.08 - 0.4 * height, "#0819395e");
+      c.restore();
+      c.save();
+      c.translate(p.x, p.y);
+      const r = (1.08 + 0.32 * height) * p.scale;
       c.scale(r, r);
       shell(c, "mortar", s.side, t * 6);
       c.restore();
@@ -604,7 +588,8 @@ export class Board {
       }
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
-      const radius = f.radius ?? (big ? 4.4 : f.effect === "spawn" ? 2.8 : 1);
+      const radius =
+        (f.radius ?? (big ? 4.4 : f.effect === "spawn" ? 2.8 : 1)) * p.scale;
       const color = pellet[f.side];
       disk(
         c,

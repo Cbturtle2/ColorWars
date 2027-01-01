@@ -28,7 +28,8 @@ Choose **Structures** for weapons and buildings or **Troops** for mobile units, 
 | W   | Bulldozer  | 6          |
 | E   | Swarm      | 5          |
 
-- Weapons automatically aim at the nearest reachable unclaimed tile, enemy tile, tower or troop. Cannon shots can bounce off the coast. Starburst passes over land and troops until it hits a structure or water.
+- Weapons automatically aim at the nearest reachable unclaimed tile, enemy tile, tower or troop. Starburst passes over land and troops until it hits a structure or water.
+- Each cannon skips tiles that friendly balls are already heading toward, including after coastal bounces. When every target is covered, the cannon waits for an opening.
 - Mortars choose a fresh target for each shell. The marker shows the landing spot and blast radius. The radius grows one tile per hit, from two to eight, then starts again.
 - Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
 - Build as many weapons and buildings as you can afford on friendly land, at least seven tiles apart. A health bar appears when a structure takes damage. A structure stays until an opponent captures its center tile or depletes its 100 health points.
@@ -42,7 +43,7 @@ Choose **Structures** for weapons and buildings or **Troops** for mobile units, 
 - Run `npm run typecheck` to check TypeScript across the workspaces.
 - Run `npm run build` to generate the static site in `static/`, then `npm run preview` to try that build locally.
 
-[The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) draws the island and sprites on canvas. The original multiplayer code remains in the repository for reference. The ColorWars entry point does not load it. The static build includes only the assets in `public/` and the imported client modules.
+[The simulation](packages/engine-lib/src/colorwars/Arena.ts) uses the OpenFront map, terrain, ownership, and seeded random utilities, with a new fixed-step ruleset. [The client](src/client/colorwars/) combines a 3D perspective view of the island, cannon barrels, projectiles and flipping tiles with illustrated sprites on canvas. The original multiplayer code remains in the repository for reference. The ColorWars entry point does not load it. The static build includes only the assets in `public/` and the imported client modules.
 
 ## Origin and license
 

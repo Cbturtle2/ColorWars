@@ -319,6 +319,74 @@ describe("Automatic weapons", () => {
   });
 });
 
+describe("Coordinated cannon fire", () => {
+  const hits = (a: Arena) =>
+    a.rounds.map((shot) => travel(a.map, { ...shot }, Infinity, a.rules.banks));
+  it("shares destinations between cannons firing on the same tick and on later volleys", () => {
+    const a = practice();
+    a.troops[BLUE] = CAPACITY;
+    expect(a.build(BLUE, a.map.ref(24, 22), "cannon")).toBe(true);
+    advance(a, 6);
+    const first = hits(a);
+    expect(first[0]).toBe(a.map.ref(46, 22));
+    expect([a.map.ref(46, 21), a.map.ref(46, 23)]).toContain(first[1]);
+    advance(a, 12);
+    const predicted = hits(a);
+    expect(predicted.length).toBeGreaterThan(10);
+    expect(new Set(predicted).size).toBe(predicted.length);
+    expect(predicted).not.toContain(EXPIRED);
+  });
+  it("holds fire when the entire front is covered and resumes as soon as it opens", () => {
+    const a = practice();
+    const gun = a.cannons[0];
+    advance(a, gun.nextVolley - 1);
+    for (let row = 0; row < HEIGHT; row++) {
+      a.rounds.push(launch(BLUE, straight, { x: 44.5, y: row + 0.5 }));
+    }
+    a.step();
+    expect(a.rounds).toHaveLength(HEIGHT);
+    expect(gun.lastShot).toBeLessThan(0);
+    a.step();
+    expect(a.rounds).toHaveLength(0);
+    expect(a.changed).toHaveLength(HEIGHT);
+    a.step();
+    expect(gun.lastShot).toBe(a.ticks);
+    expect(hits(a)).toEqual([a.map.ref(47, 22)]);
+  });
+  it("does not reserve a neutral tile for the opposing team", () => {
+    const a = practice();
+    expect(a.build(RED, a.map.ref(76, 22), "cannon")).toBe(true);
+    advance(a, 6);
+    expect(hits(a)).toEqual([a.map.ref(46, 22), a.map.ref(46, 22)]);
+  });
+  it("sees a ricochet's destination without moving the live ball twice", () => {
+    const a = new Arena({ ...defaultRules, opponent: 0 });
+    expect(a.build(BLUE, a.map.ref(19, 34), "cannon")).toBe(true);
+    const bank = launch(BLUE, { x: 7, y: -12 }, home);
+    const control = { ...bank };
+    a.rounds.push(bank);
+    advance(a, 6);
+    travel(a.map, control, (6 * 48) / FPS, a.rules.banks);
+    expect(bank.x).toBeCloseTo(control.x);
+    expect(bank.y).toBeCloseTo(control.y);
+    expect(hits(a)[0]).toBe(a.map.ref(46, 34));
+    expect([a.map.ref(46, 33), a.map.ref(46, 35)]).toContain(hits(a)[1]);
+  });
+  it("releases the old destination when a closer tile intercepts an incoming ball", () => {
+    const a = practice();
+    const ball = launch(BLUE, straight, { x: 3.5, y: 22.5 });
+    a.rounds.push(ball);
+    advance(a, 6);
+    expect(hits(a)[0]).toBe(a.map.ref(46, 22));
+    a.rounds.push(launch(RED, straight, { x: 12.5, y: 22.5 }));
+    advance(a, 2);
+    expect(hits(a)[0]).toBe(a.map.ref(12, 22));
+    expect(hits(a)[a.rounds.length - 1]).toBe(a.map.ref(46, 22));
+    advance(a, 7);
+    expect(a.map.ownerID(a.map.ref(12, 22))).toBe(BLUE);
+  });
+});
+
 describe("Pellet travel", () => {
   it("consumes each pellet after one capture, including sand and enemy tiles", () => {
     const a = practice();
@@ -576,12 +644,14 @@ describe("Target selection and new deployments", () => {
     advance(a, 18);
     expect(gun.lastShot).toBe(lastShot);
     expect(Math.abs(gun.forward.y)).toBeGreaterThan(0.7);
-    advance(a, 58);
+    while (gun.lastShot === lastShot && a.ticks < 100) a.step();
+    expect(gun.lastShot).toBeGreaterThan(lastShot);
     expect(a.count(RED)).toBe(1);
     expect(gun.forward.x).toBeGreaterThan(0.9);
     expect(gun.forward.y).toBeLessThan(-0.1);
     expect(gun.spread).toBeLessThan(0.04);
-    expect(gun.lastShot).toBeGreaterThan(100);
+    advance(a, 60);
+    expect(a.map.ownerID(far)).toBe(BLUE);
   });
   it.each(["cannon", "mortar", "starburst"] as const)(
     "aims %s at a one-cell incursion off the old scan angles ahead of a distant base",

@@ -244,6 +244,11 @@ export class Arena {
   private readonly rng: PseudoRandom;
   private readonly opponents: Opponent[] = [];
   private readonly builds: number[];
+  private readonly incoming: Set<number>[];
+  private readonly frontier: Set<number>[];
+  private readonly neighbors: number[] = [];
+  private readonly adjacentTiles: number[] = [];
+  private plannedAt = -1;
   private readonly footprints: (Cannon | undefined)[];
   ticks = 0;
   result: Result | null = null;
@@ -260,11 +265,14 @@ export class Arena {
     this.land = new Array<number>(rules.players + 1).fill(0);
     this.troops = [0, ...this.players.map(() => 10)];
     this.builds = this.land.slice();
+    this.incoming = this.land.map(() => new Set<number>());
+    this.frontier = this.land.map(() => new Set<number>());
     const sums = this.land.map(() => ({ x: 0, y: 0 }));
     for (let t = 0; t < this.tileCount; t++) {
       if (!this.map.isLand(t)) continue;
       const owner = this.map.ownerID(t);
       this.land[owner]++;
+      if (owner) this.refreshBorder(t, owner);
       sums[owner].x += this.map.x(t);
       sums[owner].y += this.map.y(t);
     }
@@ -451,6 +459,7 @@ export class Arena {
     at: Point,
     kind: Kind,
     prefer?: Point,
+    incoming?: ReadonlySet<number>,
   ): Point | Cannon | Troop {
     const blocked = (tile: number) => {
       if (kind !== "starburst") return false;
@@ -462,19 +471,24 @@ export class Arena {
       const x = point.x - at.x,
         y = point.y - at.y;
       const distance = Math.sqrt(x * x + y * y);
-      return (
-        !distance ||
-        travel(
-          this.map,
-          launch(side, { x, y }, at),
-          distance,
-          0,
-          undefined,
-          blocked,
-        ) === null
-      );
+      if (!distance) return true;
+      const probe = launch(side, { x, y }, at);
+      if (incoming?.size) {
+        // A tile behind a booked tile does not give us a second shot.
+        // The round would stop at the first one on the way there.
+        const hit = travel(this.map, probe, distance, 0);
+        return hit === null || (hit !== EXPIRED && !incoming.has(hit));
+      }
+      return travel(this.map, probe, distance, 0, undefined, blocked) === null;
     };
-    const ground = front(this.map, side, at, prefer, clear);
+    const ground = front(
+      this.map,
+      side,
+      at,
+      prefer,
+      clear,
+      incoming?.size ? { frontier: this.frontier[side], incoming } : undefined,
+    );
     let nearest: Point | Cannon | Troop = ground;
     let best = (ground.x - at.x) ** 2 + (ground.y - at.y) ** 2;
     for (const gun of this.cannons) {
@@ -504,12 +518,19 @@ export class Arena {
     const dy = Math.max(0, Math.abs(at.y - gun.y) - BASE_RADIUS);
     return dx * dx + dy * dy;
   }
-  private aim(side: Side, at: Point, kind: Kind, prefer?: Point) {
+  private aim(
+    side: Side,
+    at: Point,
+    kind: Kind,
+    prefer?: Point,
+    incoming?: ReadonlySet<number>,
+  ) {
     if (kind === "recruiter" || kind === "barracks")
       return { forward: { x: 1, y: 0 }, spread: 0 };
     if (isTroop(kind))
       return { forward: direction(at, front(this.map, side, at)), spread: 0 };
-    const enemy = this.nearest(side, at, kind, prefer);
+    const enemy = this.nearest(side, at, kind, prefer, incoming);
+    if (enemy === at && prefer) return { forward: prefer, spread: 0 };
     let goal: Point = enemy;
     if ("dx" in enemy) {
       // Lead only a short distance. A runner can change course at the
@@ -526,7 +547,11 @@ export class Arena {
         row = Math.floor(lead.y);
       if (
         this.map.isValidCoord(col, row) &&
-        this.map.isLand(this.map.ref(col, row))
+        this.map.isLand(this.map.ref(col, row)) &&
+        (!incoming?.size ||
+          !incoming.has(
+            this.predictedHit(launch(side, direction(at, lead), at)),
+          ))
       )
         goal = lead;
     }
@@ -547,43 +572,70 @@ export class Arena {
     // Snapshot the tile. A shell already in flight keeps its landing spot.
     return { x: Math.floor(target.x) + 0.5, y: Math.floor(target.y) + 0.5 };
   }
-  private updateGun(gun: Cannon) {
-    const { kind, side } = gun;
-    if (!weapons[kind].interval) return;
-    if (kind === "cannon") {
-      // Finish each turn before looking for another target. In a close
-      // tie two different targets could otherwise keep the barrel oscillating.
-      const aligned =
-        gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y > 0.9987;
-      if (
-        ((this.ticks + gun.phase) % 9 === 0 && aligned) ||
-        (this.ticks === gun.nextVolley && gun.lastShot < 0)
-      ) {
-        const aim = this.aim(side, gun, kind, gun.forward);
-        gun.heading = aim.forward;
-        if (gun.lastShot < 0) gun.forward = gun.heading;
-        gun.spread = aim.spread;
-      }
-      gun.forward = turn(gun.forward, gun.heading);
-      // Hold fire through sharp turns, with no catch-up burst.
-      if (
-        gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y <
-        0.988
-      ) {
-        gun.nextVolley = Math.max(gun.nextVolley, this.ticks + 1);
-        return;
+  private predictedHit(shot: Round): number {
+    // Trace a copy using the same collisions and remaining bounce budget
+    // as the live ball. Nothing in this probe changes the simulation.
+    return travel(this.map, { ...shot }, Infinity, this.rules.banks) ?? EXPIRED;
+  }
+  private reservations(side: Side) {
+    if (this.plannedAt !== this.ticks) {
+      // Recheck in-flight balls once per firing tick. Fronts can change
+      // during flight and Starburst fragments can enter a cannon's path.
+      this.plannedAt = this.ticks;
+      for (const tiles of this.incoming) tiles.clear();
+      for (const shot of this.rounds) {
+        const tile = this.predictedHit(shot);
+        if (tile !== EXPIRED) this.incoming[shot.side].add(tile);
       }
     }
-    if (this.ticks < gun.nextVolley) return;
+    return this.incoming[side];
+  }
+  private fireCannon(gun: Cannon) {
+    // Finish a large turn before acquiring a fresh target. Nearby tile
+    // changes can be followed at full firing speed.
+    if (
+      gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y <
+      0.9987
+    ) {
+      gun.forward = turn(gun.forward, gun.heading);
+      return;
+    }
+    const incoming = this.reservations(gun.side);
+    const aim = this.aim(gun.side, gun, "cannon", gun.forward, incoming);
+    gun.heading = aim.forward;
+    gun.spread = aim.spread;
+    if (
+      gun.lastShot >= 0 &&
+      gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y < 0.67
+    ) {
+      gun.forward = turn(gun.forward, gun.heading);
+      return;
+    }
+    gun.forward = gun.heading;
+    // Keep the small barrel sweep only if it lands on the chosen tile.
+    // Along a diagonal, even a slight offset can clip the wrong corner.
+    const direct = launch(gun.side, gun.forward, gun);
+    const hit = this.predictedHit(direct);
+    if (hit === EXPIRED || incoming.has(hit)) return;
+    const swept = launch(gun.side, sweep(gun, this.ticks), gun);
+    if (this.predictedHit(swept) !== hit) gun.spread = 0;
+    incoming.add(hit);
+    this.rounds.push(gun.spread ? swept : direct);
+    gun.lastShot = this.ticks;
+    gun.nextVolley = this.ticks + weapons.cannon.interval;
+  }
+  private updateGun(gun: Cannon) {
+    const { kind, side } = gun;
+    if (!weapons[kind].interval || this.ticks < gun.nextVolley) return;
+    if (kind === "cannon") {
+      this.fireCannon(gun);
+      return;
+    }
     gun.lastShot = this.ticks;
     gun.nextVolley += weapons[kind].interval;
     if (kind === "barracks") {
       if (this.unitCount(side) < MAX_TROOPS)
         this.deployUnits("runner", side, gun);
-      return;
-    }
-    if (kind === "cannon") {
-      this.rounds.push(launch(side, sweep(gun, this.ticks), gun));
       return;
     }
     if (kind === "starburst") {
@@ -630,12 +682,34 @@ export class Arena {
       if (g.hp <= 0) this.destroy(i);
     }
   }
+  // Only the first non-friendly tile in a pellet's path can be hit.
+  // Keep each team's candidate set up to date as the boundary moves.
+  private refreshBorder(tile: number, owner: number, old = 0) {
+    const n = this.map.neighbors8(tile, this.neighbors);
+    this.frontier[owner].delete(tile);
+    for (let i = 0; i < n; i++) {
+      const next = this.neighbors[i];
+      if (!this.map.isLand(next)) continue;
+      const adjacent = this.map.ownerID(next);
+      if (adjacent !== owner) this.frontier[owner].add(next);
+      if (old && adjacent === old) this.frontier[old].add(tile);
+      if (old && adjacent !== old && this.frontier[old].has(next)) {
+        // The lost tile could have been this cell's last friendly neighbor.
+        const count = this.map.neighbors8(next, this.adjacentTiles);
+        let j = 0;
+        while (j < count && this.map.ownerID(this.adjacentTiles[j]) !== old)
+          j++;
+        if (j === count) this.frontier[old].delete(next);
+      }
+    }
+  }
   private claim(side: Side, tile: number) {
     const old = this.map.ownerID(tile);
     if (old === side) return;
     this.land[old]--;
     this.land[side]++;
     this.map.setOwnerID(tile, side);
+    this.refreshBorder(tile, side, old);
     this.changed.push({ tile, from: old, to: side });
     const gun = this.footprints[tile];
     if (gun?.tile === tile) this.destroy(this.cannons.indexOf(gun));

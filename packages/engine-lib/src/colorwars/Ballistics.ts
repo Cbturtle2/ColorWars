@@ -91,6 +91,7 @@ export function front(
   at: Point,
   prefer?: Point,
   clear?: (point: Point) => boolean,
+  targets?: { frontier: ReadonlySet<number>; incoming: ReadonlySet<number> },
 ): Point {
   const col = Math.floor(at.x),
     row = Math.floor(at.y);
@@ -121,13 +122,20 @@ export function front(
     alignment = dot;
     target = point;
   }
-  const limit = Math.max(map.width(), map.height());
-  for (let r = 1; r < limit && r * r <= best; r++) {
-    for (let i = -r; i < r; i++) {
-      visit(r, i);
-      visit(-i, r);
-      visit(-r, -i);
-      visit(i, -r);
+  if (targets) {
+    for (const tile of targets.frontier) {
+      if (!targets.incoming.has(tile))
+        visit(map.x(tile) - col, map.y(tile) - row);
+    }
+  } else {
+    const limit = Math.max(map.width(), map.height());
+    for (let r = 1; r < limit && r * r <= best; r++) {
+      for (let i = -r; i < r; i++) {
+        visit(r, i);
+        visit(-i, r);
+        visit(-r, -i);
+        visit(i, -r);
+      }
     }
   }
   // When only an isolated pocket is left, try a coastal ricochet.

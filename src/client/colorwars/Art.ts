@@ -1,4 +1,5 @@
 import { recruiter, barracks } from "./BuildingArt";
+import { cannon3D } from "./Cannon3D";
 import { mobile } from "./MobileArt";
 import { bright, dark, pellet, team } from "./Palette";
 export { team } from "./Palette";
@@ -314,112 +315,6 @@ function enamel(c: Ctx, side: Side, x: number, y: number, r: number) {
   return paint;
 }
 
-function cannon(c: Ctx, side: Side, bearing: number, recoil: number) {
-  // A fixed cast-metal dome with an independently rotating barrel.
-  bevel(c, 0, -0.12, 0.84, 0.73, enamel(c, side, 0, -0.12, 0.85), ink, 0.09);
-  c.beginPath();
-  c.arc(-0.03, -0.09, 0.66, 3.54, 4.62);
-  c.strokeStyle = "#f1ffffce";
-  c.lineWidth = 0.09;
-  c.stroke();
-  const x = Math.cos(bearing),
-    y = Math.sin(bearing);
-  const back = -0.44;
-  bevel(
-    c,
-    back * x,
-    back * y - 0.18,
-    0.28,
-    0.27,
-    glaze(c, 0, back * y - 0.51, 0, back * y + 0.16, ...brass),
-    ink,
-    0.06,
-  );
-  disk(c, back * x, back * y - 0.18, 0.15, dark[side], ink, 0.04);
-  c.save();
-  c.translate(0, -0.13);
-  c.rotate(bearing);
-  c.translate(-0.125 * recoil, 0);
-  // Reverse the highlight for west-facing barrels.
-  const light = x < 0 ? -1 : 1;
-  const metal = (r: number, colors: string[]) =>
-    glaze(c, 0, -r * light, 0, r * light, ...colors);
-  box(c, -0.1, -0.385, 1.27, 0.77, 0.26, metal(0.4, steel), ink, 0.09);
-  box(c, -0.14, -0.45, 0.45, 0.9, 0.16, metal(0.45, brass), ink, 0.068);
-  box(
-    c,
-    0.34,
-    -0.34,
-    0.62,
-    0.68,
-    0.08,
-    metal(0.36, [dark[side], bright[side], team[side], dark[side], ink]),
-  );
-  box(c, 0.34, -0.24 * light - 0.035, 0.49, 0.07, 0.03, "#e0fbffb0");
-  box(c, 0.77, -0.435, 0.46, 0.87, 0.11, metal(0.46, brass), ink, 0.07);
-  bevel(
-    c,
-    1.17,
-    0,
-    0.21,
-    0.427,
-    metal(0.45, ["#fffad3", "#ffd24c", "#ff9b13"]),
-    ink,
-    0.06,
-  );
-  bevel(
-    c,
-    1.176,
-    0,
-    0.143,
-    0.303,
-    glaze(c, 0, -0.3, 0, 0.3, "#060d21", "#09152b", "#455e87"),
-    ink,
-    0.035,
-  );
-  if (recoil > 0.35) {
-    c.translate(1.23, 0);
-    c.scale(recoil, recoil);
-    poly(
-      c,
-      "#ffad20",
-      0,
-      -0.16,
-      0.5,
-      -0.3,
-      0.36,
-      -0.12,
-      0.92,
-      0,
-      0.36,
-      0.12,
-      0.5,
-      0.3,
-      0,
-      0.16,
-    );
-    poly(
-      c,
-      "#fffbc2",
-      0,
-      -0.12,
-      0.33,
-      -0.2,
-      0.24,
-      -0.08,
-      0.69,
-      0,
-      0.24,
-      0.08,
-      0.33,
-      0.2,
-      0,
-      0.12,
-    );
-  }
-  c.restore();
-}
-
 function mortar(c: Ctx, side: Side, recoil: number) {
   c.save();
   c.translate(0, 0.15 * recoil);
@@ -562,7 +457,7 @@ export function weapon(
   else if (kind === "barracks") barracks(c, side, recoil);
   else {
     dais(c, side);
-    if (kind === "cannon") cannon(c, side, bearing, recoil);
+    if (kind === "cannon") cannon3D(c, side, bearing, recoil);
     else if (kind === "mortar") mortar(c, side, recoil);
     else starburst(c, side, bearing, recoil);
   }

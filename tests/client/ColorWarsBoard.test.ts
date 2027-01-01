@@ -18,6 +18,47 @@ import {
   vi,
 } from "vitest";
 import { Board } from "../../src/client/colorwars/Board";
+import { IslandView } from "../../src/client/colorwars/IslandView";
+
+it.each([false, true])(
+  "aligns the barrel with the projected flight path at both edges (portrait %s)",
+  (portrait) => {
+    const view = new IslandView(93, 45, portrait);
+    const target = view.project(46.5, 22.5);
+    for (const [x, y] of [
+      [7.5, 12.5],
+      [76.5, 39.5],
+    ]) {
+      const gun = view.project(x, y);
+      expect(view.bearing(gun, 46.5 - x, 22.5 - y)).toBeCloseTo(
+        Math.atan2(target.y - gun.y, target.x - gun.x),
+        10,
+      );
+    }
+  },
+);
+
+it.each([false, true])(
+  "preserves fractional ground positions under perspective (portrait %s)",
+  (portrait) => {
+    const view = new IslandView(93, 45, portrait);
+    const near = view.project(0.25, 44.8);
+    const far = view.project(92.7, 0.1);
+    expect(near.scale).toBeGreaterThan(far.scale);
+    expect(near.y).toBeGreaterThan(far.y);
+    expect(view.project(46.5, 22.5, 5).y).toBeLessThan(
+      view.project(46.5, 22.5).y,
+    );
+    for (const x of [0.25, 46.5, 92.7]) {
+      for (const y of [0.1, 22.5, 44.8]) {
+        const screen = view.project(x, y);
+        const ground = view.ground(screen.x, screen.y);
+        expect(ground.x).toBeCloseTo(x, 10);
+        expect(ground.y).toBeCloseTo(y, 10);
+      }
+    }
+  },
+);
 
 it("survives a zero-size first frame and accepts clicks once laid out", () => {
   const canvas = document.createElement("canvas");

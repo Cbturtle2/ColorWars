@@ -83,7 +83,7 @@ const buttons = categories.flatMap((category) => {
     const c = icon.getContext("2d")!;
     c.translate(72, 72);
     c.scale(49, 49);
-    const bearing = kind === "cannon" ? -0.57 : kind === "bulldozer" ? 0.44 : 0;
+    const bearing = kind === "cannon" || kind === "bulldozer" ? 0.44 : 0;
     weapon(c, kind, BLUE, bearing, 0);
     const info = document.createElement("span");
     info.className = "text";
