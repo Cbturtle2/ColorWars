@@ -33,6 +33,16 @@ export function launch(side: Side, direction: Point, origin: Point): Round {
 export const EXPIRED = -1;
 const EPS = 1e-9;
 
+function land(map: GameMapImpl, x: number, y: number) {
+  return (
+    x >= 0 &&
+    x < map.width() &&
+    y >= 0 &&
+    y < map.height() &&
+    map.isLand(y * map.width() + x)
+  );
+}
+
 // Walk grid faces in distance order. Track the occupied cell independently of
 // position so that a reflection exactly on a grid line can't enter the sea.
 // null = still flying, EXPIRED = lost at sea, otherwise exactly one land tile.
@@ -41,13 +51,10 @@ export function travel(
   shot: Round,
   distance: number,
   maxBanks: number,
-  onBank?: (at: Point) => void,
+  onBank?: (at: Point, side: Side) => void,
   stopsAt?: (tile: number) => boolean,
 ): number | null {
-  const width = map.width(),
-    height = map.height();
-  const land = (x: number, y: number) =>
-    x >= 0 && x < width && y >= 0 && y < height && map.isLand(y * width + x);
+  const width = map.width();
   const here = shot.row * width + shot.col;
   if (
     distance > 0 &&
@@ -68,10 +75,16 @@ export function travel(
     distance -= step;
     const crossesX = tx <= ty + EPS,
       crossesY = ty <= tx + EPS;
-    let wallX = crossesX && !land(col + sx, row);
-    let wallY = crossesY && !land(col, row + sy);
+    let wallX = crossesX && !land(map, col + sx, row);
+    let wallY = crossesY && !land(map, col, row + sy);
     // A convex ocean corner with two dry faces reflects on both axes.
-    if (crossesX && crossesY && !wallX && !wallY && !land(col + sx, row + sy)) {
+    if (
+      crossesX &&
+      crossesY &&
+      !wallX &&
+      !wallY &&
+      !land(map, col + sx, row + sy)
+    ) {
       wallX = wallY = true;
     }
     if (wallX || wallY) {
@@ -79,7 +92,7 @@ export function travel(
       shot.banks++;
       if (wallX) shot.dx *= -1;
       if (wallY) shot.dy *= -1;
-      onBank?.({ x: shot.x, y: shot.y });
+      onBank?.({ x: shot.x, y: shot.y }, shot.side);
     }
     if (crossesX && !wallX) shot.col += sx;
     if (crossesY && !wallY) shot.row += sy;

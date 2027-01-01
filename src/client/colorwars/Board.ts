@@ -43,7 +43,7 @@ export class Board {
   private readonly fx: (Impact & { time: number })[] = [];
   private readonly flips = new Map<number, Flip>();
   private readonly placed = new WeakMap<Cannon, number>();
-  private readonly shots = new Map<Side, HTMLCanvasElement>();
+  private readonly shots = new Map<number, HTMLCanvasElement>();
   private readonly props = new Map<string, HTMLCanvasElement>();
   private size = 1;
   private detail: "small" | "large" | "crowd" = "large";
@@ -439,22 +439,29 @@ export class Board {
     }
     c.restore();
   }
-  // A busy match can put over a thousand of these on screen at once.
-  // Render the curved highlight once per team at high resolution.
-  private pelletSprite(side: Side) {
-    let sprite = this.shots.get(side);
+  // Bake the shadow, rim and highlights into one sprite. Long ricochets
+  // can leave thousands of balls in play in an eight-player game.
+  private pelletSprite(side: Side, shotgun = false) {
+    const key = shotgun ? -side : side;
+    let sprite = this.shots.get(key);
     if (sprite) return sprite;
     sprite = document.createElement("canvas");
-    sprite.width = sprite.height = 48;
+    sprite.width = 56;
+    sprite.height = 68;
     const c = sprite.getContext("2d")!;
     c.translate(24, 24);
+    c.beginPath();
+    c.ellipse(10, 30, 17, 11, 0, 0, 2 * Math.PI);
+    c.fillStyle = "#09204a55";
+    c.fill();
     const fill = c.createRadialGradient(-7, -9, 1, 0, 0, 20);
     fill.addColorStop(0, "#fff");
     fill.addColorStop(0.48, pellet[side]);
     fill.addColorStop(1, team[side]);
-    disk(c, 0, 0, 20, fill, "#0e2446", 4);
+    disk(c, 0, 0, 20, fill, "#0e2446", 5);
+    if (shotgun) disk(c, 0, 0, 16, "transparent", "#ffd363", 4);
     disk(c, -6, -8, 5, "#ffffffed");
-    this.shots.set(side, sprite);
+    this.shots.set(key, sprite);
     return sprite;
   }
 
@@ -540,29 +547,14 @@ export class Board {
       );
     }
     for (const shot of this.game.rounds) {
-      const floor = this.screen(shot);
       const p = this.screen(shot, 1.1);
-      disk(c, floor.x + 0.23, floor.y + 0.16, 0.38 * p.scale, "#09204a42");
-      const tail = this.screen(
-        {
-          x: shot.x - shot.dx * 1.24,
-          y: shot.y - shot.dy * 1.24,
-        },
-        1.1,
-      );
-      const color = pellet[shot.side];
-      c.beginPath();
-      c.moveTo(tail.x, tail.y);
-      c.lineTo(p.x, p.y);
-      c.strokeStyle = shot.shotgun ? "#ffb653e6" : color + "99";
-      c.lineWidth = (shot.shotgun ? 0.66 : 0.47) * p.scale;
-      c.stroke();
+      const unit = p.scale / 40;
       c.drawImage(
-        this.pelletSprite(shot.side),
-        p.x - 0.52 * p.scale,
-        p.y - 0.52 * p.scale,
-        1.04 * p.scale,
-        1.04 * p.scale,
+        this.pelletSprite(shot.side, shot.shotgun),
+        p.x - 24 * unit,
+        p.y - 24 * unit,
+        56 * unit,
+        68 * unit,
       );
     }
     for (const gun of this.game.cannons) this.base(gun, now, motion);

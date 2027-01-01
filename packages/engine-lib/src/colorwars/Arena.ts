@@ -29,12 +29,16 @@ export const kinds = [
   "generator",
 ] as const;
 export type Kind = (typeof kinds)[number];
-const CANNON_INTERVAL = 2;
+const CANNON_INTERVAL = 5;
+export const PELLET_SPEED = 18;
+const POD_SPEED = 38;
+const SHELL_FLIGHT = 84;
+const REGION_SIZE = 5;
 export const weapons = {
   cannon: { cost: 6, interval: CANNON_INTERVAL },
   shotgun: { cost: 8, interval: 5 * CANNON_INTERVAL },
-  mortar: { cost: 8, interval: 96 },
-  starburst: { cost: 9, interval: 76 },
+  mortar: { cost: 8, interval: 192 },
+  starburst: { cost: 9, interval: 150 },
   generator: { cost: 7, interval: 0 },
 };
 export const MORTAR_START = 2;
@@ -67,7 +71,6 @@ export interface Cannon extends Point {
   readonly tile: number;
   forward: Point;
   heading: Point;
-  spread: number;
   target: Point;
   radius: number;
   readonly period: number;
@@ -95,7 +98,10 @@ export interface Shell {
 export function sweep(gun: Cannon, tick: number): Point {
   const t = ((tick + gun.phase) % gun.period) / gun.period;
   const ramp = 1 - 4 * Math.abs(t - 0.5);
-  const k = gun.spread * ramp * (1.5 - 0.5 * ramp * ramp);
+  // A Cannon sweeps about 73 degrees either side of the front. A Shotgun
+  // has a narrower sweep because its five pellets already form a fan.
+  const width = gun.kind === "shotgun" ? 0.48 : 0.74;
+  const k = width * ramp * (1.5 - 0.5 * ramp * ramp);
   const { x, y } = gun.forward;
   return { x: x * (1 - k * k) - y * 2 * k, y: y * (1 - k * k) + x * 2 * k };
 }
@@ -138,17 +144,19 @@ export class Arena {
   // Only changed cells need repainting, even during a large mortar blast.
   readonly changed: TileChange[] = [];
   private readonly rng: PseudoRandom;
+  private readonly scatter: PseudoRandom;
   private readonly opponents: Opponent[] = [];
   private readonly builds: number[];
   private readonly incoming: Set<number>[];
   private readonly frontier: Set<number>[];
   private readonly neighbors: number[] = [];
   private readonly adjacentTiles: number[] = [];
-  private plannedAt = -1;
+  private readonly plannedAt: number[] = [];
   private readonly predictions = new WeakMap<
     Round,
     { path: number[]; hit: number; tick: number }
   >();
+  private readonly region: Uint32Array;
   private readonly lastChange: Uint32Array;
   private readonly occupied: Uint8Array;
   private readonly footprints: (Cannon | undefined)[];
@@ -161,12 +169,20 @@ export class Arena {
     mapId = rules.map,
   ) {
     this.rng = new PseudoRandom(seed);
+    // Firing more rounds shouldn't change the opponents' deployment rolls.
+    this.scatter = new PseudoRandom(seed ^ 0x51a7);
     this.mapId = resolveMap(mapId, seed);
     this.map = makeIsland(rules.players, this.mapId, seed);
     this.tileCount = this.map.width() * this.map.height();
     this.footprints = new Array(this.tileCount);
     this.occupied = new Uint8Array(this.tileCount);
-    this.lastChange = new Uint32Array(this.tileCount);
+    // Remember the last capture per small region. One timestamp can
+    // validate many consecutive steps of a long, reflected flight.
+    const across = Math.ceil(this.map.width() / REGION_SIZE);
+    this.region = new Uint32Array(this.tileCount);
+    this.lastChange = new Uint32Array(
+      across * Math.ceil(this.map.height() / REGION_SIZE),
+    );
     this.players = sides.slice(0, rules.players);
     this.land = new Array<number>(rules.players + 1).fill(0);
     this.energy = [0, ...this.players.map(() => 10)];
@@ -176,6 +192,9 @@ export class Arena {
     const sums = this.land.map(() => ({ x: 0, y: 0 }));
     for (let t = 0; t < this.tileCount; t++) {
       if (!this.map.isLand(t)) continue;
+      this.region[t] =
+        Math.floor(this.map.x(t) / REGION_SIZE) +
+        across * Math.floor(this.map.y(t) / REGION_SIZE);
       const owner = this.map.ownerID(t);
       this.land[owner]++;
       if (owner) this.refreshBorder(t, owner);
@@ -262,7 +281,7 @@ export class Arena {
     this.energy[side] -= weapons[kind].cost;
     const id = this.builds[side]++;
     const at = this.position(tile);
-    const { forward, spread } = this.aim(side, at, kind);
+    const forward = this.aim(side, at, kind);
     const gun: Cannon = {
       ...at,
       tile,
@@ -270,11 +289,10 @@ export class Arena {
       kind,
       forward,
       heading: forward,
-      spread,
       target: kind === "mortar" ? this.mortarTarget(side, tile) : at,
       radius: MORTAR_START,
-      period: 219 + ((id * 31) % 56),
-      phase: 53 + id * 73 + (side - 1) * 17,
+      period: 264 + ((id * 31) % 72),
+      phase: 60 + id * 73 + (side - 1) * 17,
       hp: MAX_HP,
       lastHit: -FPS,
       lastShot: -FPS,
@@ -391,19 +409,13 @@ export class Arena {
     prefer?: Point,
     incoming?: ReadonlySet<number>,
   ) {
-    if (kind === "generator") return { forward: { x: 1, y: 0 }, spread: 0 };
+    if (kind === "generator") return { x: 1, y: 0 };
     const enemy = this.nearest(side, at, kind, prefer, incoming);
-    if (enemy === at && prefer) return { forward: prefer, spread: 0 };
-    // Keep the sweep within one tile when reclaiming small pockets.
-    const x = enemy.x - at.x,
-      y = enemy.y - at.y;
-    const range = Math.max(1, Math.sqrt(x * x + y * y));
-    const spread = Math.min(0.2, ("tile" in enemy ? 0.75 : 0.2) / range);
-    return { forward: direction(at, enemy), spread };
+    return enemy === at && prefer ? prefer : direction(at, enemy);
   }
 
   forward(side: Side, tile: number, kind: Kind = "cannon"): Point {
-    return this.aim(side, this.position(tile), kind).forward;
+    return this.aim(side, this.position(tile), kind);
   }
 
   mortarTarget(side: Side, tile: number): Point {
@@ -417,7 +429,7 @@ export class Arena {
     return travel(this.map, { ...shot }, Infinity, this.rules.banks) ?? EXPIRED;
   }
   // A round follows the same reflected path until ownership changes on
-  // that path. Rechecking the saved tiles avoids recomputing every grid
+  // that path. Rechecking the saved regions avoids recomputing every grid
   // crossing of every in-flight round on each firing tick.
   private destination(shot: Round): number {
     const prediction = this.predictions.get(shot);
@@ -440,7 +452,8 @@ export class Arena {
         this.rules.banks,
         undefined,
         (tile) => {
-          path.push(tile);
+          const region = this.region[tile];
+          if (path[path.length - 1] !== region) path.push(region);
           return map.ownerID(tile) !== shot.side;
         },
       ) ?? EXPIRED;
@@ -448,83 +461,87 @@ export class Arena {
     return hit;
   }
   private reservations(side: Side) {
-    if (this.plannedAt !== this.ticks) {
+    if (this.plannedAt[side] !== this.ticks) {
       // Recheck in-flight balls once per firing tick. Fronts can change
       // during flight and Starburst fragments can enter a cannon's path.
-      this.plannedAt = this.ticks;
-      for (const tiles of this.incoming) tiles.clear();
+      this.plannedAt[side] = this.ticks;
+      this.incoming[side].clear();
       for (const shot of this.rounds) {
+        if (shot.side !== side) continue;
         const tile = this.destination(shot);
-        if (tile !== EXPIRED) this.incoming[shot.side].add(tile);
+        if (tile !== EXPIRED) this.incoming[side].add(tile);
       }
     }
     return this.incoming[side];
   }
   private fireCannon(gun: Cannon) {
-    // Finish a large turn before acquiring a fresh target. Nearby tile
-    // changes can be followed at full firing speed.
-    if (
-      gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y <
-      0.9987
-    ) {
-      gun.forward = turn(gun.forward, gun.heading);
-      return;
-    }
     const incoming = this.reservations(gun.side);
-    const aim = this.aim(gun.side, gun, gun.kind, gun.forward, incoming);
-    gun.heading = aim.forward;
-    gun.spread = aim.spread;
-    if (
-      gun.lastShot >= 0 &&
-      gun.forward.x * gun.heading.x + gun.forward.y * gun.heading.y < 0.67
-    ) {
-      gun.forward = turn(gun.forward, gun.heading);
-      return;
-    }
-    gun.forward = gun.heading;
-    // Keep the small barrel sweep only if it lands on the chosen tile.
-    // Along a diagonal, even a slight offset can clip the wrong corner.
-    const direct = launch(gun.side, gun.forward, gun);
-    const hit = this.predictedHit(direct);
-    if (hit === EXPIRED || incoming.has(hit)) return;
-    incoming.add(hit);
-    if (gun.kind === "shotgun") {
-      // Fan four more pellets around the reserved center shot. Spread is
-      // in the plane of the map, independent of the camera and team.
-      gun.spread = 0;
-      direct.shotgun = true;
-      this.rounds.push(direct);
-      const { x, y } = gun.forward;
-      for (const slope of [-0.24, -0.12, 0.12, 0.24]) {
-        const pellet = launch(
-          gun.side,
-          { x: x - slope * y, y: y + slope * x },
-          gun,
-        );
-        pellet.shotgun = true;
-        const tile = this.predictedHit(pellet);
-        if (tile !== EXPIRED) incoming.add(tile);
-        this.rounds.push(pellet);
+    const { x, y } = sweep(gun, this.ticks);
+    const jitter = this.scatter.nextFloat(-0.13, 0.13);
+    const pellet = (slope: number) =>
+      launch(gun.side, { x: x - y * slope, y: y + x * slope }, gun);
+
+    // Try nearby angles if the swept lane is busy or trapped. When no
+    // path can reach the front, still send a wild bank every third volley.
+    // The border may move into its path while the ball is bouncing.
+    const interval = weapons[gun.kind].interval;
+    gun.nextVolley = this.ticks + interval;
+    let wild: number | undefined;
+    let center: number | undefined;
+    for (const offset of [0, 0.085, -0.085, 0.18, -0.18]) {
+      const slope = jitter + offset;
+      const tile = this.predictedHit(pellet(slope));
+      if (tile === EXPIRED) {
+        wild ??= slope;
+      } else if (!incoming.has(tile)) {
+        incoming.add(tile);
+        center = slope;
+        break;
       }
-    } else {
-      const swept = launch(gun.side, sweep(gun, this.ticks), gun);
-      if (this.predictedHit(swept) !== hit) gun.spread = 0;
-      this.rounds.push(gun.spread ? swept : direct);
     }
+    if (gun.lastShot < 0 || this.ticks - gun.lastShot >= 3 * interval)
+      center ??= wild;
+    if (center === undefined) return;
+    const shot = pellet(center);
     gun.lastShot = this.ticks;
-    gun.nextVolley = this.ticks + weapons[gun.kind].interval;
+    this.rounds.push(shot);
+    if (gun.kind === "shotgun") {
+      shot.shotgun = true;
+      for (const slope of [-0.32, -0.16, 0.16, 0.32]) {
+        const extra = pellet(center + slope);
+        extra.shotgun = true;
+        const hit = this.predictedHit(extra);
+        if (hit !== EXPIRED) incoming.add(hit);
+        this.rounds.push(extra);
+      }
+    }
   }
   private updateGun(gun: Cannon) {
     const { kind, side } = gun;
-    if (!weapons[kind].interval || this.ticks < gun.nextVolley) return;
     if (kind === "cannon" || kind === "shotgun") {
-      this.fireCannon(gun);
+      // Steer the middle of the arc occasionally, independent of the fire
+      // rate. Keep sweeping and firing even during a change of front.
+      if (
+        (this.ticks + gun.phase) % 48 === 0 ||
+        (gun.lastShot < 0 && this.ticks === gun.nextVolley)
+      ) {
+        gun.heading = this.aim(
+          side,
+          gun,
+          kind,
+          gun.forward,
+          this.reservations(side),
+        );
+      }
+      gun.forward = turn(gun.forward, gun.heading);
+      if (this.ticks >= gun.nextVolley) this.fireCannon(gun);
       return;
     }
+    if (!weapons[kind].interval || this.ticks < gun.nextVolley) return;
     gun.lastShot = this.ticks;
     gun.nextVolley += weapons[kind].interval;
     if (kind === "starburst") {
-      gun.forward = this.aim(side, gun, kind, gun.forward).forward;
+      gun.forward = this.aim(side, gun, kind, gun.forward);
       this.pods.push({ ...launch(side, gun.forward, gun), source: gun });
       return;
     }
@@ -536,7 +553,7 @@ export class Arena {
       radius: gun.radius,
       side,
       launched: this.ticks,
-      lands: this.ticks + 57,
+      lands: this.ticks + SHELL_FLIGHT,
     });
   }
   private destroy(index: number) {
@@ -587,7 +604,7 @@ export class Arena {
     this.land[old]--;
     this.land[side]++;
     this.map.setOwnerID(tile, side);
-    this.lastChange[tile] = this.ticks;
+    this.lastChange[this.region[tile]] = this.ticks;
     this.refreshBorder(tile, side, old);
     this.changed.push({ tile, from: old, to: side });
     const gun = this.footprints[tile];
@@ -624,7 +641,7 @@ export class Arena {
     const t = travel(
       this.map,
       pod,
-      64 / FPS,
+      POD_SPEED / FPS,
       0,
       undefined,
       (tile) => !!contact(tile),
@@ -660,13 +677,20 @@ export class Arena {
     }
     return false;
   }
+  private readonly recordBank = (at: Point, side: Side) => {
+    this.impacts.push({ ...at, side, effect: "bank" });
+  };
   private flyRounds() {
     let active = 0;
     for (const shot of this.rounds) {
       const side = shot.side;
-      const tile = travel(this.map, shot, 48 / FPS, this.rules.banks, (at) => {
-        this.impacts.push({ ...at, side, effect: "bank" });
-      });
+      const tile = travel(
+        this.map,
+        shot,
+        PELLET_SPEED / FPS,
+        this.rules.banks,
+        this.recordBank,
+      );
       if (tile === null) {
         this.rounds[active++] = shot;
       } else if (tile !== EXPIRED) {

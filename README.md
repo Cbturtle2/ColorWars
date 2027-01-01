@@ -35,8 +35,9 @@ Choose a card or press its key, then click or tap blue land. The Cannon starts s
 | 4   | Shotgun   | 8      |
 | 5   | Generator | 7      |
 
-- Weapons aim automatically at the nearest reachable contested land or enemy structure. Starburst passes over land and splits into smaller balls when it hits a structure or water.
-- Cannons and Shotguns account for friendly pellets in flight when choosing their central target, including after coastal bounces. A pellet captures one tile and disappears.
+- Cannons and Shotguns automatically sweep toward nearby contested land or enemy structures. Each shot varies slightly. Place a Cannon farther back for longer ricochets or near the front for quicker captures.
+- A Cannon fires up to 12 balls per second. They travel 18 tiles per second across friendly territory, bounce off the coast and disappear after capturing one tile. If a friendly ball is already headed for the same tile, the gun tries nearby angles.
+- Starburst passes over land and splits into smaller balls when it hits a structure or water.
 - The Shotgun fires five pellets in a fan at one fifth the Cannon’s firing rate. Each pellet does 16 damage to weapons and 8 to Generators. A Cannon pellet does 8 damage.
 - Mortars choose a fresh target for each shell. The marker shows the landing spot and blast radius. The radius grows one tile per hit, from two to eight, then starts again.
 - Captured tiles flip to the new color. Turn on reduced motion in your system settings to see color changes immediately.
