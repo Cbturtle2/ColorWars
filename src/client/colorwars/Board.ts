@@ -5,16 +5,29 @@ import {
   type TileChange,
   type Impact,
   type Kind,
-  MORTAR_RADIUS,
+  MORTAR_START,
+  isTroop,
   SCALE,
   MAX_HP,
   type Side,
   sweep,
   type Point,
 } from "@openfront/engine-lib/colorwars/Arena";
+import { troopHP, type Troop } from "@openfront/engine-lib/colorwars/Troops";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { prefersReducedMotion } from "../utilities/ReducedMotion";
-import { weapon, shell, disk, pine, rock, team, dark, pellet } from "./Art";
+import {
+  weapon,
+  mobile,
+  paintRoller,
+  shell,
+  disk,
+  pine,
+  rock,
+  team,
+  dark,
+  pellet,
+} from "./Art";
 
 const shades = [
   ["#ebce88", "#f5d995", "#f0d18b", "#f4d591", "#eccc80"],
@@ -245,7 +258,7 @@ export class Board {
         const dx = this.game.map.x(tile) + 0.5 - blast.x;
         const dy = this.game.map.y(tile) + 0.5 - blast.y;
         const distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance <= MORTAR_RADIUS) {
+        if (distance <= (blast.radius ?? MORTAR_START)) {
           delay = 0.016 * distance;
           break;
         }
@@ -287,17 +300,24 @@ export class Board {
     }
   }
 
-  private marker(target: Point, side: Side, preview = false) {
+  private marker(target: Point, side: Side, radius: number, preview = false) {
     const c = this.c;
     const p = this.screen(target);
     c.save();
     c.translate(p.x, p.y);
     const color = team[side];
-    if (preview) {
-      c.setLineDash([0.55, 0.45]);
-      disk(c, 0, 0, MORTAR_RADIUS, "#fff7c429", "#fff5ad", 0.17);
-      c.setLineDash([]);
-    }
+    c.setLineDash([0.55, 0.45]);
+    disk(
+      c,
+      0,
+      0,
+      radius,
+      preview ? "#fff7c429" : "#ffffff09",
+      preview ? "#fff5ad" : "#1327469c",
+      0.23,
+    );
+    if (!preview) disk(c, 0, 0, radius, "transparent", "#ffffffae", 0.1);
+    c.setLineDash([]);
     // The marker stays readable when tiles are small on portrait screens.
     const size = Math.max(0.86, Math.min(1.6, 11 / this.size));
     c.scale(size, size);
@@ -325,7 +345,7 @@ export class Board {
     if (this.showSites) {
       c.fillStyle = "#8affd668";
       for (let t = 0; t < this.game.tileCount; t++) {
-        if (this.game.placementError(BLUE, t)) continue;
+        if (this.game.placementError(BLUE, t, this.kind)) continue;
         const { x, y } = this.cell(t);
         c.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
       }
@@ -333,7 +353,7 @@ export class Board {
     const tile = this.hoverTile;
     if (tile < 0 || this.game.map.ownerID(tile) !== BLUE) return;
     const { x, y } = this.cell(tile);
-    const valid = !this.game.placementError(BLUE, tile);
+    const valid = !this.game.placementError(BLUE, tile, this.kind);
     if (!valid && !this.showSites) return;
     const kind = this.kind;
     c.save();
@@ -349,20 +369,24 @@ export class Board {
     );
     if (valid) {
       c.globalAlpha = 0.63;
-      c.scale(2.2, 2.2);
-      const dir = this.game.forward(BLUE, tile);
+      const scale = isTroop(kind) && kind === "runner" ? 1.4 : 2.2;
+      c.scale(scale, scale);
+      const dir = this.game.forward(BLUE, tile, kind);
       const bearing = Math.atan2(dir.y, dir.x) - (this.tall ? Math.PI / 2 : 0);
       weapon(c, kind, BLUE, bearing, 0);
     }
     c.restore();
     if (valid && kind === "mortar")
-      this.marker(this.game.mortarTarget(BLUE, tile), BLUE, true);
+      this.marker(this.game.mortarTarget(BLUE, tile), BLUE, MORTAR_START, true);
   }
 
   private base(gun: Cannon) {
     const c = this.c;
     const p = this.screen(gun);
-    const dir = sweep(gun, this.game.ticks);
+    const dir =
+      gun.kind === "cannon" || gun.kind === "pinball"
+        ? sweep(gun, this.game.ticks)
+        : gun.forward;
     const bearing =
       gun.kind === "starburst"
         ? this.game.ticks * 0.019
@@ -374,7 +398,14 @@ export class Board {
     c.save();
     c.translate(p.x, p.y);
     c.scale(2.25, 2.25);
+    const stunned = gun.disabledUntil > this.game.ticks;
+    if (stunned) c.globalAlpha = 0.56;
     weapon(c, gun.kind, gun.side, bearing, recoil);
+    if (stunned) {
+      c.globalAlpha = 1;
+      disk(c, 0, 0, 0.75, "#162747e8", "#ffee91", 0.08);
+      this.boltIcon();
+    }
     const left = gun.hp / MAX_HP;
     if (this.game.ticks - gun.lastHit < 8)
       disk(c, 0, 0, 1.17, "#ffaf6933", "#fff3b4", 0.075);
@@ -387,6 +418,73 @@ export class Board {
     c.fillRect(-0.91, 1.24, 1.82 * left, 0.15);
     c.restore();
   }
+  private boltIcon() {
+    const c = this.c;
+    c.fillStyle = "#ffdf4c";
+    c.beginPath();
+    c.moveTo(-0.1, -0.58);
+    c.lineTo(0.38, -0.58);
+    c.lineTo(0.04, -0.11);
+    c.lineTo(0.43, -0.11);
+    c.lineTo(-0.26, 0.61);
+    c.lineTo(-0.08, 0.08);
+    c.lineTo(-0.42, 0.08);
+    c.fill();
+  }
+
+  private lightning(origin: Point, target: Point, time: number, side: Side) {
+    const c = this.c;
+    const a = this.screen(origin),
+      b = this.screen(target);
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const n = Math.max(2, Math.round(len / 3));
+    c.beginPath();
+    c.moveTo(a.x, a.y);
+    for (let i = 1; i < n; i++) {
+      const bend =
+        (Math.sin(9.3 * i + Math.floor(time * 13)) * 1.3 +
+          0.8 * Math.sin(i * 2.17)) /
+        Math.max(1, len);
+      c.lineTo(a.x + (dx * i) / n + dy * bend, a.y + (dy * i) / n - dx * bend);
+    }
+    c.lineTo(b.x, b.y);
+    for (const [width, color] of [
+      [1.25, dark[side]],
+      [0.78, "#ffe263"],
+      [0.33, "white"],
+    ] as const) {
+      c.lineWidth = width;
+      c.strokeStyle = color;
+      c.stroke();
+    }
+  }
+
+  private drawUnit(unit: Troop, time: number) {
+    const c = this.c;
+    const p = this.screen(unit);
+    const size =
+      unit.kind === "swarm"
+        ? Math.max(0.76, 3.8 / this.size)
+        : unit.kind === "runner"
+          ? Math.max(1.27, 6 / this.size)
+          : Math.max(1.9, 7 / this.size);
+    const bearing =
+      Math.atan2(unit.dy, unit.dx) - (this.tall ? Math.PI / 2 : 0);
+    c.save();
+    c.translate(p.x, p.y);
+    c.scale(size, size);
+    mobile(c, unit.kind, unit.side, bearing, time * 16 + unit.paint);
+    if (unit.hp < troopHP[unit.kind]) {
+      c.fillStyle = "#091d35";
+      c.fillRect(-0.84, 1.04, 1.68, 0.25);
+      c.fillStyle = "#9effc6";
+      c.fillRect(-0.8, 1.09, (1.6 * unit.hp) / troopHP[unit.kind], 0.15);
+    }
+    c.restore();
+  }
+
   draw(now: number) {
     // A hidden or not-yet-laid-out canvas cannot be a drawImage source.
     if (!this.cache.width || !this.cache.height) return;
@@ -458,12 +556,28 @@ export class Board {
       c.strokeStyle = color + "99";
       c.lineWidth = 0.47;
       c.stroke();
-      disk(c, p.x, p.y, 0.43, color, dark[shot.side], 0.12);
+      if (shot.pinball) {
+        disk(c, p.x, p.y, 0.67, team[shot.side], "#fff3ae", 0.17);
+        disk(c, p.x - 0.18, p.y - 0.21, 0.19, "white");
+      } else disk(c, p.x, p.y, 0.43, color, dark[shot.side], 0.12);
     }
+    for (const r of this.game.rollers) {
+      const p = this.screen(r);
+      c.save();
+      c.translate(p.x, p.y);
+      c.scale(2.5, 2.5);
+      paintRoller(
+        c,
+        r.side,
+        Math.atan2(r.dy, r.dx) - (this.tall ? Math.PI / 2 : 0),
+        time * 16,
+      );
+      c.restore();
+    }
+    for (const unit of this.game.units) this.drawUnit(unit, time);
     for (const gun of this.game.cannons) this.base(gun);
     for (const gun of this.game.cannons) {
-      if (gun.kind === "mortar")
-        this.marker(this.game.mortarTarget(gun.side, gun.tile), gun.side);
+      if (gun.kind === "mortar") this.marker(gun.target, gun.side, gun.radius);
     }
     for (const pod of this.game.pods) {
       const p = this.screen(pod);
@@ -487,16 +601,7 @@ export class Board {
     }
     for (const s of this.game.shells) {
       // A shell can outlive the mortar that launched it.
-      if (
-        !this.game.cannons.some(
-          (g) =>
-            g.kind === "mortar" &&
-            g.x === s.origin.x &&
-            g.y === s.origin.y &&
-            g.side === s.side,
-        )
-      )
-        this.marker(s.target, s.side);
+      if (s.source.hp <= 0) this.marker(s.target, s.side, s.radius);
       const t = (this.game.ticks - s.launched) / (s.lands - s.launched);
       const height = 4 * t * (1 - t);
       const p = this.screen({
@@ -515,6 +620,7 @@ export class Board {
       const f = this.fx[i];
       const big =
         f.effect === "mortar" ||
+        f.effect === "thunderbolt" ||
         f.effect === "starburst" ||
         f.effect === "lost";
       const t = (now - f.time) / (big ? 0.4 : 0.16);
@@ -524,7 +630,11 @@ export class Board {
       }
       const p = this.screen(f);
       c.globalAlpha = 1 - t;
-      const radius = f.effect === "mortar" ? MORTAR_RADIUS : big ? 4.4 : 1;
+      if (f.effect === "thunderbolt" && f.origin)
+        this.lightning(f.origin, f, time, f.side);
+      const radius =
+        f.radius ??
+        (big ? 4.4 : f.effect === "spawn" || f.effect === "prism" ? 2.8 : 1);
       const color = pellet[f.side];
       disk(
         c,

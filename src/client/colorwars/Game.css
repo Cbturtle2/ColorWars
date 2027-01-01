@@ -308,27 +308,48 @@ nav button,
   pointer-events: none;
   white-space: nowrap;
 }
-@media (max-width: 360px) {
-  #playersButton svg {
-    display: none;
-  }
-  #controls .helmet {
-    display: none;
-  }
-}
 #hint:empty {
   display: none;
 }
 #controls {
   background: linear-gradient(#1a304e, var(--base));
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: clamp(18px, 3.2vw, 60px);
+  gap: 14px 10px;
   border-top: 3px solid #0c1a2c;
   box-shadow: 0 -3px #74baff44;
   z-index: 1;
-  padding: 15px 2vw 14px;
+  padding: 10px max(14px, (100% - 1170px) / 2) 12px;
+}
+#categories {
+  display: flex;
+  gap: 4px;
+  border-radius: 14px;
+  padding: 3px;
+  border: 1px solid #354e71;
+  background: var(--deep);
+}
+#categories button {
+  gap: 6px;
+  min-width: clamp(104px, 11vw, 135px);
+  height: 35px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: #b9cde5;
+  font-size: 14px;
+}
+#categories button svg {
+  width: 17px;
+  stroke-width: 2;
+}
+#categories button[aria-pressed="true"] {
+  color: var(--gold);
+  background: #29496c;
+  border-color: #497099;
+  box-shadow: inset 0 2px #ffffff0f;
 }
 .reserve,
 .stock-line,
@@ -341,7 +362,7 @@ nav button,
   gap: 11px;
 }
 .helmet {
-  width: 51px;
+  width: 42px;
 }
 .stock {
   width: 145px;
@@ -361,7 +382,7 @@ nav button,
   letter-spacing: 0;
 }
 .stock-line strong {
-  font-size: 30px;
+  font-size: 25px;
   letter-spacing: -0.04em;
 }
 #max {
@@ -381,22 +402,28 @@ nav button,
   border-radius: inherit;
 }
 #modes {
-  gap: 10px;
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: 9px;
 }
 .choice {
   position: relative;
-  min-width: 127px;
-  height: 66px;
+  flex: 1;
+  min-width: 0;
+  max-width: 174px;
+  height: 60px;
   text-align: left;
-  gap: 10px;
-  padding: 0 15px 0 10px;
+  gap: 5px;
+  padding: 0 3px;
+  border-width: 2px;
 }
 .choice .text {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  line-height: 1.26;
-  font-size: 16px;
+  line-height: 1.18;
+  font-size: clamp(14px, 1.22vw, 15px);
+  white-space: nowrap;
 }
 .choice small {
   font-weight: 700;
@@ -432,8 +459,8 @@ kbd {
   left: 8px;
 }
 .unitIcon {
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
   display: block;
 }
@@ -450,9 +477,10 @@ kbd {
   font-weight: 900;
 }
 #playersButton {
-  min-width: 149px;
-  height: 61px;
-  font-size: 17px;
+  justify-self: end;
+  min-width: 144px;
+  height: 42px;
+  font-size: 15px;
   padding: 0 12px;
   white-space: nowrap;
 }
@@ -512,14 +540,18 @@ dialog::backdrop {
 }
 #close {
   position: absolute;
-  right: 16px;
-  top: 16px;
-  width: 36px;
-  height: 36px;
+  z-index: 1;
+  right: 14px;
+  top: 14px;
+  width: 42px;
+  height: 42px;
 }
 .brand {
+  /* The skewed wordmark creates a stacking context next to Close. */
+  width: max-content;
+  pointer-events: none;
   font-size: 23px;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 h2 {
   font-weight: 900;
@@ -562,34 +594,40 @@ select {
   min-width: 44%;
   max-width: 57%;
 }
-@media (max-width: 935px) {
+@media (max-width: 1119px) {
   #controls {
-    gap: 14px;
+    gap: 13px 6px;
   }
+  #modes {
+    gap: 6px;
+  }
+  .choice {
+    flex-direction: column;
+    height: 75px;
+    gap: 1px;
+    text-align: center;
+    letter-spacing: -0.02em;
+  }
+  .choice .text {
+    font-size: clamp(11px, 1.5vw, 14px);
+  }
+  .choice small {
+    font-size: 11px;
+  }
+  .unitIcon {
+    width: 35px;
+    height: 35px;
+  }
+}
+@media (max-width: 935px) {
   .helmet {
     width: 39px;
   }
   .stock {
     width: 110px;
   }
-  .unitIcon {
-    width: 37px;
-    height: 37px;
-  }
-  .choice {
-    min-width: 105px;
-    padding: 0 6px;
-    gap: 4px;
-  }
-  .choice .text {
-    font-size: 14px;
-  }
-  #modes {
-    gap: 7px;
-  }
   #playersButton {
     min-width: 120px;
-    font-size: 15px;
     padding: 0 8px;
   }
   #playersButton svg {
@@ -659,44 +697,33 @@ select {
     width: 20px;
   }
   #controls {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    padding: 10px 12px 12px;
+    gap: 9px 4px;
+    padding: 8px;
   }
-  #modes {
-    grid-row: 2;
-    grid-column: 1/-1;
-    justify-content: center;
+  #categories button {
+    font-size: 12px;
+    min-width: 84px;
+    gap: 3px;
+    height: 31px;
   }
-  .choice {
-    min-width: 0;
-    flex: 1;
-    height: 51px;
-    gap: 0;
-    border-radius: 11px;
-    max-width: 168px;
-    padding: 0;
+  #categories button svg {
+    width: 14px;
   }
-  .choice kbd {
+  .choice kbd,
+  .helmet,
+  #playersButton svg {
     display: none;
   }
+  .choice {
+    height: 66px;
+    border-radius: 10px;
+  }
   .unitIcon {
-    width: 34px;
-    height: 34px;
-  }
-  .choice .text {
-    font-size: 14px;
-  }
-  .choice small {
-    font-size: 11px;
-  }
-  .reserve {
-    gap: 6px;
-    justify-self: start;
+    width: 31px;
+    height: 31px;
   }
   .stock {
-    width: 108px;
+    width: 106px;
   }
   .stock > div,
   #gain {
@@ -706,13 +733,13 @@ select {
     font-size: 21px;
   }
   #playersButton {
-    min-width: 0;
-    height: 41px;
-    font-size: 16px;
+    min-width: 105px;
+    height: 36px;
+    font-size: 14px;
     border-radius: 10px;
   }
   #playersInfo {
-    font-size: 11px;
+    font-size: 10px;
   }
   #hint {
     width: max-content;
@@ -725,6 +752,68 @@ select {
   }
   footer {
     font-size: 10px;
+  }
+}
+@media (max-width: 625px) {
+  #modes {
+    gap: 5px;
+  }
+  .choice .text {
+    font-size: 10px;
+  }
+  .choice small {
+    font-size: 10px;
+  }
+}
+@media (max-width: 529px) {
+  #controls {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 7px 8px 9px;
+  }
+  #categories {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  #categories button {
+    flex: 1;
+    min-width: 0;
+    font-size: clamp(12px, 3.5vw, 14px);
+    gap: 5px;
+  }
+  #playersButton svg {
+    display: block;
+  }
+  #modes {
+    flex-wrap: wrap;
+    gap: 7px 4px;
+  }
+  .choice {
+    flex: 1 1 22%;
+    height: 58px;
+    max-width: 138px;
+    gap: 0;
+  }
+  .choice .text {
+    font-size: clamp(10px, 2.9vw, 13px);
+  }
+  .unitIcon {
+    width: 26px;
+    height: 26px;
+  }
+  /* Keep the board at the same coordinates when switching categories. */
+  #modes:not([data-category="weapons"]) .choice {
+    height: 123px;
+  }
+  #modes:not([data-category="weapons"]) .unitIcon {
+    width: 52px;
+    height: 52px;
+  }
+  #modes:not([data-category="weapons"]) .text {
+    font-size: clamp(13px, 3.7vw, 16px);
+  }
+  #modes:not([data-category="weapons"]) small {
+    font-size: 12px;
   }
 }
 @media (max-height: 560px) and (min-aspect-ratio: 6/5) {
@@ -776,12 +865,15 @@ select {
     width: 17px;
   }
   #controls {
-    display: flex;
-    gap: 12px;
-    padding: 5px 4px 6px;
+    gap: 6px;
+    padding: 4px 7px 6px;
+  }
+  #categories button {
+    height: 26px;
+    font-size: 12px;
   }
   .stock {
-    width: 90px;
+    width: 95px;
   }
   .stock > div,
   #gain {
@@ -794,27 +886,31 @@ select {
     gap: 5px;
   }
   .choice {
-    height: 41px;
-    min-width: 80px;
-    gap: 1px;
-    padding: 0 7px;
+    height: 54px;
     border-radius: 9px;
+    flex-direction: column;
+    text-align: center;
+    gap: 0;
   }
   .choice .text {
-    font-size: 13px;
+    font-size: clamp(10px, 1.45vw, 13px);
+    line-height: 1.05;
   }
   .choice small {
     font-size: 10px;
   }
-  .unitIcon,
+  .unitIcon {
+    width: 24px;
+    height: 24px;
+  }
   .helmet,
   kbd {
     display: none;
   }
   #playersButton {
-    height: 37px;
+    height: 33px;
     min-width: 84px;
-    font-size: 14px;
+    font-size: 13px;
   }
   #playersButton svg {
     display: none;
@@ -830,15 +926,5 @@ select {
   footer {
     font-size: 9px;
     padding-bottom: 2px;
-  }
-}
-
-@media (max-width: 380px) {
-  .choice .text {
-    font-size: 12px;
-  }
-  .unitIcon {
-    width: 27px;
-    height: 27px;
   }
 }

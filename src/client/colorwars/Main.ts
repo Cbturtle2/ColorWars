@@ -4,7 +4,11 @@ import {
   RED,
   type Kind,
   type Side,
-  kinds,
+  weaponKinds,
+  troopKinds,
+  buildingKinds,
+  isTroop,
+  MAX_TROOPS,
   weapons,
   islandLandTiles,
   MAX_CANNONS,
@@ -43,7 +47,7 @@ document.querySelectorAll<HTMLElement>("[data-name]").forEach((e) => {
 const canvas = el("board") as HTMLCanvasElement;
 const modal = el("modal") as HTMLDialogElement;
 const scores = new Map<Side, HTMLElement>();
-const limits = { max: MAX_CANNONS };
+const limits = { max: MAX_CANNONS, maxTroops: MAX_TROOPS };
 put("recruit", text("recruit", limits));
 put("win", text("win", { goal: GOAL }));
 let game: Arena;
@@ -54,36 +58,73 @@ let feedbackUntil = 0;
 let accumulator = 0;
 let lastFrame = performance.now();
 let sheet = "" as "help" | "settings" | "pause" | "end" | "";
-const buttons = kinds.map((kind, i) => {
-  const b = document.createElement("button");
-  b.className = "choice";
-  const icon = document.createElement("canvas");
-  icon.className = "unitIcon";
-  icon.width = icon.height = 144;
-  icon.setAttribute("aria-hidden", "true");
-  const c = icon.getContext("2d")!;
-  c.translate(kind === "cannon" ? 59 : 72, kind === "cannon" ? 80 : 72);
-  c.scale(47, 47);
-  weapon(c, kind, BLUE, kind === "cannon" ? -0.57 : 0, 0);
-  const info = document.createElement("span");
-  info.className = "text";
-  const title = document.createElement("span");
-  title.textContent = text(kind);
-  const cost = document.createElement("small");
-  cost.textContent = text("cost", { cost: weapons[kind].cost });
-  const key = document.createElement("kbd");
-  key.textContent = String(i + 1);
-  info.append(title, cost);
-  b.append(icon, info, key);
-  b.addEventListener("click", () => choose(kind));
-  el("modes").append(b);
-  return { b, kind };
+const modes = el("modes");
+const categories = [
+  { id: "weapons", items: weaponKinds, keys: "1234567" },
+  { id: "troops", items: troopKinds, keys: "qwe" },
+  { id: "buildings", items: buildingKinds, keys: "as" },
+].map(({ id, items, keys }) => ({
+  id,
+  tab: el(id + "Tab"),
+  items,
+  keys,
+  selected: items[0] as Kind,
+}));
+type Category = (typeof categories)[number];
+const shortcuts = new Map<string, () => void>();
+const buttons = categories.flatMap((category) => {
+  category.tab.onclick = () => choose(category, category.selected);
+  return category.items.map((kind, i) => {
+    const shortcut = category.keys[i];
+
+    const b = document.createElement("button");
+    b.className = "choice";
+    b.setAttribute("aria-keyshortcuts", shortcut);
+    const icon = document.createElement("canvas");
+    icon.className = "unitIcon";
+    icon.width = icon.height = 144;
+    icon.setAttribute("aria-hidden", "true");
+    const c = icon.getContext("2d")!;
+    c.translate(kind === "cannon" ? 59 : 72, kind === "cannon" ? 80 : 72);
+    c.scale(47, 47);
+    weapon(
+      c,
+      kind,
+      BLUE,
+      kind === "cannon" || kind === "roller" ? -0.57 : 0,
+      0,
+    );
+    const info = document.createElement("span");
+    info.className = "text";
+    const title = document.createElement("span");
+    title.textContent = text(kind);
+    const cost = document.createElement("small");
+    cost.textContent = text("cost", { cost: weapons[kind].cost });
+    const key = document.createElement("kbd");
+    key.setAttribute("aria-hidden", "true");
+    key.textContent = shortcut.toUpperCase();
+    info.append(title, cost);
+    b.append(icon, info, key);
+    const activate = () => choose(category, kind);
+    shortcuts.set(shortcut, activate);
+    b.addEventListener("click", activate);
+    modes.append(b);
+    return { b, kind, category };
+  });
 });
 
-function choose(kind: Kind) {
-  board.kind = kind;
-  board.showSites = true;
+function choose(category: Category, kind: Kind, preview = true) {
+  board.kind = category.selected = kind;
+  board.showSites = preview;
   feedbackUntil = 0;
+  modes.dataset.category = category.id;
+  modes.setAttribute("aria-labelledby", category.tab.id);
+  for (const group of categories)
+    group.tab.setAttribute("aria-pressed", String(group === category));
+  for (const item of buttons) {
+    item.b.hidden = item.category !== category;
+    item.b.setAttribute("aria-pressed", String(item.kind === kind));
+  }
 }
 
 function playerName(side: Side) {
@@ -143,6 +184,8 @@ function showStandings() {
 function start(rules: Rules) {
   game = new Arena(rules, Math.floor(performance.now()));
   board = new Board(canvas, game);
+  for (const group of categories) group.selected = group.items[0];
+  choose(categories[0], weaponKinds[0], false);
   time = 1;
   feedbackUntil = 0;
   accumulator = 0;
@@ -177,20 +220,26 @@ function hud() {
   put("gain", "+" + game.income(BLUE).toFixed(2) + "/s");
   el("fill").style.width = (stock / CAPACITY) * 100 + "%";
   const count = game.count(BLUE);
-  const full = count >= MAX_CANNONS;
+  const units = game.unitCount(BLUE);
   for (const { b, kind } of buttons) {
-    b.setAttribute("aria-pressed", String(kind === board.kind));
-    b.classList.toggle("low", full || stock < weapons[kind].cost);
+    if (!b.hidden) b.classList.toggle("low", !!game.weaponError(BLUE, kind));
   }
+  const mobile = isTroop(board.kind);
   put(
     "playersInfo",
-    game.started ? text("count", { ...limits, count }) : text("settings"),
+    game.started
+      ? text(mobile ? "troopCount" : "count", {
+          ...limits,
+          count: mobile ? units : count,
+        })
+      : text("settings"),
   );
   let hint = "";
   if (feedbackUntil > time) hint = feedback;
   else if (!game.land[BLUE]) hint = text("noLand");
   else if (!game.started && !board.showSites) hint = text("ready");
-  else if (game.started && !count && !board.showSites) hint = text("rebuild");
+  else if (game.started && !count && !units && !board.showSites)
+    hint = text("rebuild");
   put("hint", hint);
 }
 
@@ -212,7 +261,8 @@ canvas.addEventListener("click", (e) => {
   if (sheet || game.result) return;
   const tile = board.tileAt(e.clientX, e.clientY);
   const error =
-    game.placementError(BLUE, tile) ?? game.weaponError(BLUE, board.kind);
+    game.placementError(BLUE, tile, board.kind) ??
+    game.weaponError(BLUE, board.kind);
   if (error) notify(error);
   else if (game.build(BLUE, tile, board.kind)) {
     clearPreview();
@@ -288,6 +338,7 @@ function show(page: Exclude<typeof sheet, "">) {
     put("secondary", text("restart"));
   }
   if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
   el("primary").focus({ preventScroll: true });
 }
 function dismiss() {
@@ -338,7 +389,7 @@ window.addEventListener("keydown", (e) => {
     show("pause");
     return;
   }
-  if (["1", "2", "3"].includes(e.key)) choose(kinds[Number(e.key) - 1]);
+  shortcuts.get(e.key.toLowerCase())?.();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && game.started && !sheet) show("pause");

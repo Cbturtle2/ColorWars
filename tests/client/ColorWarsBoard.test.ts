@@ -1,9 +1,22 @@
 import {
   Arena,
   BLUE,
+  FPS,
+  MAX_TROOPS,
+  weapons,
+  kinds,
   defaultRules,
 } from "@openfront/engine-lib/colorwars/Arena";
-import { expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { Board } from "../../src/client/colorwars/Board";
 
 it("survives a zero-size first frame and accepts clicks once laid out", () => {
@@ -54,49 +67,88 @@ it.each([2, 5, 8])(
   },
 );
 
-it("keeps the chosen weapon ready across successful clicks and low troop warnings", async () => {
-  const { readFileSync } = await import("node:fs");
-  const html = readFileSync("index.html", "utf8");
-  document.body.innerHTML = new DOMParser().parseFromString(
-    html,
-    "text/html",
-  ).body.innerHTML;
-  const modal = document.querySelector<HTMLDialogElement>("#modal")!;
-  modal.close = vi.fn();
-  modal.showModal = vi.fn();
-  const art = await import("../../src/client/colorwars/Art");
-  vi.spyOn(art, "weapon").mockImplementation(() => {});
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    translate: vi.fn(),
-    scale: vi.fn(),
-  } as unknown as CanvasRenderingContext2D);
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-    },
-  );
-  vi.stubGlobal("requestAnimationFrame", vi.fn());
-  const build = vi.spyOn(Arena.prototype, "build");
-  const hit = vi.spyOn(Board.prototype, "tileAt");
-  const board = document.querySelector<HTMLCanvasElement>("#board")!;
-  const clickTile = (col: number) => {
-    hit.mockImplementationOnce(function (this: Board) {
+describe("ColorWars controls", () => {
+  const el = (id: string) => document.getElementById(id)!;
+  const click = (id: string) => el(id).click();
+  const key = (key: string) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+  const clickTile = (col: number) =>
+    el("board").dispatchEvent(new MouseEvent("click", { clientX: col }));
+  const visible = () =>
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        "#modes button:not([hidden])",
+      ),
+    );
+  const selected = () =>
+    visible().find((b) => b.getAttribute("aria-pressed") === "true");
+  let game: Arena;
+  let frame: FrameRequestCallback;
+  let modal: HTMLDialogElement;
+  let players: HTMLSelectElement;
+
+  beforeAll(async () => {
+    const html = readFileSync("index.html", "utf8");
+    document.body.innerHTML = new DOMParser().parseFromString(
+      html,
+      "text/html",
+    ).body.innerHTML;
+    modal = el("modal") as HTMLDialogElement;
+    players = el("players") as HTMLSelectElement;
+    modal.close = () => {
+      modal.open = false;
+    };
+    modal.showModal = () => {
+      modal.open = true;
+    };
+    const art = await import("../../src/client/colorwars/Art");
+    vi.spyOn(art, "weapon").mockImplementation(() => {});
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      translate: vi.fn(),
+      scale: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => {
+      frame = fn;
+    });
+    vi.spyOn(Board.prototype, "draw").mockImplementation(function (
+      this: Board,
+    ) {
+      game = this.game;
+    });
+    vi.spyOn(Board.prototype, "tileAt").mockImplementation(function (
+      this: Board,
+      col: number,
+    ) {
       const map = this.game.map;
       return map.ref(col, Math.floor(map.height() / 2));
     });
-    board.click();
-  };
-  try {
     await import("../../src/client/colorwars/Main");
-    const picks = document.querySelectorAll<HTMLButtonElement>("#modes button");
-    expect(picks).toHaveLength(3);
-    expect(Array.from(picks, (pick) => pick.title)).toEqual(["", "", ""]);
+  });
+  beforeEach(() => {
+    click("settings");
+    players.value = "2";
+    click("primary");
+    frame(performance.now());
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("keeps a weapon selected across successful clicks and low troop warnings", () => {
+    const picks = visible();
+    expect(picks).toHaveLength(7);
+    expect(picks.every((b) => !b.title)).toBe(true);
     picks[1].click();
     picks[1].click();
     clickTile(12);
-    expect(build).toHaveBeenCalledExactlyOnceWith(BLUE, 22 * 93 + 12, "mortar");
-    const game = build.mock.instances[0] as Arena;
     expect(game.troops[BLUE]).toBe(2);
     clickTile(24);
     expect(game.count(BLUE)).toBe(1);
@@ -109,26 +161,101 @@ it("keeps the chosen weapon ready across successful clicks and low troop warning
     clickTile(36);
     expect(game.cannons[2].kind).toBe("starburst");
     expect(game.troops[BLUE]).toBe(0);
+  });
 
-    document.getElementById("playersButton")!.click();
-    const players = document.querySelector<HTMLSelectElement>("#players")!;
+  it("supports all twelve shortcuts and recalls the last selection in each category", () => {
+    for (const [index, kind] of kinds.entries()) {
+      key("1234567qweas"[index]);
+      expect(selected()?.querySelector("small")?.textContent).toBe(
+        weapons[kind].cost + " troops",
+      );
+      expect(selected()?.title).toBe("");
+    }
+    expect(selected()?.textContent).toContain("Barracks");
+    click("weaponsTab");
+    expect(selected()?.textContent).toContain("Paint Roller");
+    click("troopsTab");
+    expect(visible()).toHaveLength(3);
+    expect(selected()?.textContent).toContain("Swarm");
+    click("buildingsTab");
+    expect(visible()).toHaveLength(2);
+    expect(selected()?.textContent).toContain("Barracks");
+  });
+
+  it("deploys troops on occupied friendly tiles and tracks their separate cap", () => {
+    click("buildingsTab");
+    clickTile(16);
+    expect(game.cannons[0].kind).toBe("recruiter");
+    click("troopsTab");
+    clickTile(16);
+    expect(game.unitCount(BLUE)).toBe(1);
+    expect(game.count(BLUE)).toBe(1);
+    for (let i = 1; i < MAX_TROOPS; i++) {
+      game.troops[BLUE] = 10;
+      clickTile(16);
+    }
+    expect(game.unitCount(BLUE)).toBe(MAX_TROOPS);
+    clickTile(16);
+    frame(performance.now());
+    expect(el("hint").textContent).toContain(String(MAX_TROOPS));
+    expect(selected()?.classList.contains("low")).toBe(true);
+    click("buildingsTab");
+    frame(performance.now());
+    expect(selected()?.classList.contains("low")).toBe(false);
+  });
+
+  it("closes settings without applying changes, resetting selection or restarting", () => {
+    key("4");
+    clickTile(15);
+    const first = game;
+    for (const id of ["playersButton", "settings"]) {
+      click(id);
+      expect(modal.open).toBe(true);
+      expect(players.value).toBe("2");
+      players.value = "8";
+      key("1");
+      el("close")
+        .querySelector("path")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(modal.open).toBe(false);
+      frame(performance.now());
+      expect(game).toBe(first);
+      expect(game.count(BLUE)).toBe(1);
+      expect(selected()?.textContent).toContain("Pinball");
+    }
+  });
+
+  it("returns to the results when closing settings after a match", () => {
+    clickTile(12);
+    game.ticks = game.rules.seconds * FPS - 1;
+    frame(performance.now() + 50);
+    expect(el("summary").hidden).toBe(false);
+    click("secondary");
+    expect(el("rules").hidden).toBe(false);
+    click("close");
+    expect(modal.open).toBe(true);
+    expect(el("rules").hidden).toBe(true);
+    expect(el("summary").hidden).toBe(false);
+    click("primary");
+    expect(modal.open).toBe(false);
+  });
+
+  it("previews island size and resets the selection on a new match", () => {
+    click("troopsTab");
+    click("playersButton");
     expect(players.value).toBe("2");
-    const preview = document.getElementById("islandSize")!;
+    const preview = el("islandSize");
     expect(preview.textContent).toBe("3,393 land tiles");
     players.value = "8";
     players.dispatchEvent(new Event("change"));
     expect(preview.textContent).toBe("13,572 land tiles");
     expect(game.map.numLandTiles()).toBe(3393);
-    document.getElementById("primary")!.click();
+    click("primary");
+    frame(performance.now());
     expect(document.querySelectorAll(".scores .badge")).toHaveLength(8);
     clickTile(16);
-    const next = build.mock.instances[build.mock.instances.length - 1] as Arena;
-    expect(next.players).toHaveLength(8);
-    expect(next.map.numLandTiles()).toBe(13572);
-    expect(next.cannons[0].kind).toBe("cannon");
-  } finally {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    document.body.replaceChildren();
-  }
+    expect(game.players).toHaveLength(8);
+    expect(game.map.numLandTiles()).toBe(13572);
+    expect(game.cannons[0].kind).toBe("cannon");
+  });
 });
